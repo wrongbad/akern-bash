@@ -103,28 +103,13 @@ and 0 otherwise.
 | Variable | Default | |
 |---|---|---|
 | `AKERN_PROVIDER` | `openai` | [`openai`](akern/providers/openai.sh): any Chat Completions server, by `OPENAI_BASE_URL`; [`anthropic`](akern/providers/anthropic.sh): Anthropic's Messages API, by `ANTHROPIC_API_KEY` (and `ANTHROPIC_BASE_URL`); [`claude`](akern/providers/claude.sh): the `claude` CLI on your PATH, on your Claude subscription; [`echo`](akern/providers/echo.sh): a stand-in, no key needed, that echoes you, and asks for shell commands when a line starts with `!` |
-| `AKERN_MODEL` | by provider | the model: for `openai`, `OPENAI_MODEL`; for `anthropic`, `ANTHROPIC_MODEL`, else `claude-opus-5-5`; for `claude`, an alias (`fable`, `opus`, `sonnet`, `haiku`) or an id, else Claude Code's default |
+| `AKERN_MODEL` | by provider | the model: for `openai`, `OPENAI_MODEL`; for `anthropic`, `ANTHROPIC_MODEL`, else `claude-opus-5-6`; for `claude`, an alias (`fable`, `opus`, `sonnet`, `haiku`) or an id, else Claude Code's default |
 | `AKERN_EFFORT` | by provider | how hard the model thinks: for `anthropic` and `claude`, `low`, `medium`, `high`, `xhigh` or `max`; for `openai`, its `reasoning_effort` |
+| `AKERN_SHELL` | `bash` | what runs the model's commands, with `-c`; the model is told which |
 
-In a session, `/provider`, `/model` and `/effort` list the choices, and with
-a name, choose one (`default`: the provider's own). `/provider NAME MODEL`
-does both, and a new provider starts with its own defaults. The next step asks
-for what was chosen, and the session keeps it: resumed, it goes on with it.
-`/model` asks `openai`'s server and Anthropic's API for their models.
+To change one, quit, and run akern again on the same session.
 
-<pre>
-<b>you</b> /effort
-<b>effort</b> anthropic: default (high); choose with /effort NAME, or default
-      low  medium  high  xhigh  max
-<b>you</b> /effort max
-<b>using</b> anthropic, model default, effort max
-</pre>
-
-`/usage` shows how full the context was at the last turn, in tokens: input,
-cache read and cache write together. The session keeps the turn's usage as
-it came, so `jq 'select(.type == "usage")' SESSION` shows all of it.
-
-`anthropic` asks for adaptive thinking, high effort, server-side fallbacks and
+`anthropic` asks for adaptive thinking, server-side fallbacks and
 prompt caching, and retries an overloaded or rate-limited API before any text
 comes. `claude` keeps one `claude -p` for the session, between turns, and
 gives it akern's tools over MCP (the model sees `mcp__akern__shell`); Claude
@@ -156,10 +141,13 @@ Stopping ends the wait, and the job goes on. Omnigent gives up on a turn after
 300 seconds with nothing new. And akern asks no one before it runs a command,
 so a client's approvals do not apply: only its sandbox does.
 
-The tests take about ten seconds, with no key and no network (python3 for the
-providers' mock server and stand-in `claude`; `-v` for details, names to run some):
+The tests are [akern-tests](https://github.com/wrongbad/akern-tests), the same
+for every akern: strictly from outside, with a model they play themselves, so
+with no key and no network. They are a submodule (`git submodule update --init`),
+and need [uv](https://docs.astral.sh/uv/). `acp.sh` has its own, in bash:
 
 ```bash
+AKERN=akern/akern.sh uv run --project tests/akern-tests pytest tests/akern-tests
 tests/test.sh
 ```
 
@@ -429,9 +417,9 @@ There are four:
 | Actor | Listens for | Says | Its job |
 |---|---|---|---|
 | [`input`](akern/input.sh) | the bus; stdin | `hello`; `send`, commands, `eof` | the head: every event comes in here. A typed line is a `send`; a line starting with `{` is a command as is |
-| [`inbox`](akern/inbox.sh) | `send`, `abort`, assistant `message`, `turn_end`, `job`, `block`, `eof` | `queued`, `error`, `returned`, `run_start`, user `message`, `continue`, `job`, `preempt`, `cancel`, `run_end`, `settled`, `exit` | **when**: what is due goes into the conversation, as one user message, and when the model talks |
-| [`model`](akern/model.sh) | `run_start`, `message`, `continue`, `preempt`, `turn_end`, `exit` | `turn_start`, the provider's events, assistant `message`, `turn_end` | **talking**: `continue` means a turn |
-| [`tools`](akern/tools.sh) | assistant `message`, `job`, `cancel`, `block`, `exit` | `tool_start`, `job`, `block` | **doing**: each `tool_use` runs, each gets a `block` with its `tool_result` |
+| [`inbox`](akern/inbox.sh) | `send`, `abort`, assistant `message`, `turn_end`, `reverted`, `tool_start`, `job`, `block`, `eof` | `queued`, `error`, `returned`, `run_start`, user `message`, `continue`, `job`, `preempt`, `cancel`, `run_end`, `settled`, `exit` | **when**: what is due goes into the conversation, as one user message, and when the model talks |
+| [`model`](akern/model.sh) | `run_start`, `message`, `continue`, `preempt`, `turn_end`, `exit` | `turn_start`, the provider's events, assistant `message`, `reverted`, `turn_end` | **talking**: `continue` means a turn |
+| [`tools`](akern/tools.sh) | assistant `message`, `tool_start`, `job`, `cancel`, `block`, `exit` | `tool_start`, `job`, `block` | **doing**: each `tool_use` runs, each gets a `block` with its `tool_result` |
 
 No actor calls another, and none knows the others exist. The model does not
 know there are tools: told to `continue`, it asks the provider with the
@@ -505,6 +493,7 @@ after every event:
 [[ $busy ]] && return # everything waits for the model's turn_end
 if ((${#pending[@]})); then
     ((${#queue[@]} + ${#news[@]})) && [[ ! $abort ]] || return # wait for the calls
+    for id in "${!pending[@]}"; do [[ ${pids[$id]-} ]] || return; done # its tool_start is on its way
     for id in "${!pending[@]}"; do # a message never waits for a call:
         jobs[$id]=1                # the calls still running go on as jobs
         put '{type:"job",call:$id}' --arg id "$id"
@@ -570,34 +559,25 @@ events that come after the ones they concern: `preempt` after `continue`,
 a provider that finished just before it was stopped, gets its `cancel` as it
 arrives. **One actor decides; the others hear decisions in order.**
 
-Killing a call has to kill everything it started, so the tools kill it as a
-tree, with [`killtree`](akern/bin/killtree). It lists the tree first, parents
-before children, then sends the whole list `SIGTERM`, and two seconds later
-`SIGKILL`: whatever was in it, deaf to `SIGTERM` or orphaned since, goes.
+Killing a call has to kill everything it started, so each call runs in a
+process group of its own, and the tools kill the group: `SIGTERM`, and two
+seconds later `SIGKILL`, for whatever is deaf to it.
 
 ```bash
-pids=("$@")
-kill -0 "$@" || exit
-for ((i = 0; i < ${#pids[@]}; i++)); do pids+=($(pgrep -P "${pids[i]}")); done
-kill -TERM "${pids[@]}" 2>/dev/null
-{ sleep 2; kill -KILL "${pids[@]}"; } >/dev/null 2>&1 &
+set -m # a group of its own
+bare "$shell" -c "$cmd" >"$c.out" 2>&1 </dev/null &
+pid=$!
+set +m
 ```
 
-It is a command in `akern/bin`, which `lib.sh` puts first on the `PATH`, so
-every call has it too, from any shell or program, and the model can stop a job
-itself, a sub-agent included: a `kill` of one pid would stop only that process,
-and leave a pipeline's others, or a sub-agent's actors, running.
+The worker that starts a call says its group in `tool_start`. A `cancel` that
+arrives before that leaves a file, `.killed`, and the tools kill the call when
+they hear which group it is.
 
-The call's `.killed` file closes a race: a `cancel` that arrives before the
-call has started leaves the file, the call sees it, and kills itself.
-
-**Ctrl-C** quits, and nothing in akern catches it. It goes to every process
-in the terminal's foreground, which is the whole kernel: the actors, the
-provider, the plumbing, and the calls, which run in the kernel's process
-group too. Each one ends, as any program does. A closed terminal is the same,
-by `SIGHUP`. Only what a command puts in the background itself, with `&`,
-outlives Ctrl-C: bash makes such commands ignore it, in akern as in any
-script. A closed terminal ends them too.
+**Ctrl-C** quits. It goes to every process in the terminal's foreground, which
+is the whole kernel: the actors, the provider, the plumbing. Each one ends, as
+any program does; only the tools catch it, to kill the calls, which are in
+groups of their own. `SIGTERM`, and a closed terminal's `SIGHUP`, are the same.
 
 What is left is the conversation, with calls that were never answered, which
 no model's API accepts. So when the model actor builds a request, every
@@ -621,7 +601,7 @@ message, as every model API requires; a job's answer is a note:
 
 ```bash
 [[ ${results[$id]-} ]] || results[$id]=$(jq -nc … '{type:"tool_result", tool_use_id:$id,
-    content:[{type:"text", text:"[a job now: its result comes later, in a message of its own. Its output: \($c).out. To stop it: killtree $(<\($c).pid)]"}]}')
+    content:[{type:"text", text:"[a job now: its result comes later, in a message of its own. Its output: \($c).out. Its process group is \($pid); to stop it: kill -- -\($pid)]"}]}')
 ```
 
 So the model goes on at once, knowing the call runs, where its output is
@@ -633,7 +613,7 @@ answered, so its result is news, and is queued as text, like a typed message:
 
 ```bash
 elif [[ ${jobs[$id]-} ]]; then # its call was answered: its result is news, and wakes the model
-    unset 'jobs[$id]'; queue+=("$(jq -c '{type:"text", text:"[the job \(.call) has ended] …"}' <<<"$line")")
+    unset 'jobs[$id]'; news+=("$(jq -c '{type:"text", text:"[the job \(.call) has ended] …"}' <<<"$line")")
 ```
 
 **Every completion wakes the model.** A server that crashes at 3am is a
@@ -642,7 +622,7 @@ message, not a silence. And the kernel does not exit while a job runs: `echo
 
 A sub-agent is the same: `echo "its task" | akern.sh`, as a job. It needs
 nothing new, only the tools a job already has: its output file to `tail`,
-its session to read, `killtree` to stop it, and akern's own resume to
+its session to read, `kill` to stop it, and akern's own resume to
 continue it, or to steer it once it is stopped. How to use them is a skill,
 [`akern/skills/subagent/SKILL.md`](akern/skills/subagent/SKILL.md): a file
 the system prompt lists, by name and description, for the model to read when
@@ -655,12 +635,16 @@ context. The system prompt says where the file is, and each turn's results end
 with how full it is, `[context: 48213 tokens]`, if the provider says. When to
 forget, and what, is up to the model. The session file still has every message.
 
-A bad edit, a result too big to send or a dead provider all look the same: a
-turn that fails. So the model actor keeps a copy of the context after each turn
-that does not, goes back to it after one that does, and sends the model the
-error, like any other message. The copy is used up by that, so a second failure
-in a row ends the run. A context that fills up slowly is not rescued by this:
-the copy is nearly as full, and a reply cut short is not a failed turn.
+A provider may reject what it is sent: a bad edit, or more than fits. So the
+model actor keeps a copy of the last context that was not, and goes back to it,
+with what came since: its long texts cut and its images left out, as one of
+them may be the reason. It says `reverted`, and the inbox tells the model why,
+like any other news. What was rejected is kept in `context.jsonl.rejected`. If
+going back changes nothing, the run ends in an error. Other failures (no
+network, a bad key) leave the context alone.
+
+What is new is added to the file only as a turn starts, so every message is
+sent at least once, whatever a command does to the file meanwhile.
 
 ### 10. Ending
 
@@ -685,11 +669,8 @@ built to be read, not to be fast, and where it is weaker, plainly:
 - **jq per event.** Every event that is built or parsed costs a process.
 - **The session keeps the deltas.** It is the whole bus, as `tee` saw it,
   every streamed piece of text as well as the message it adds up to.
-- **One tool, text only.** `shell` is the only tool, results are text, and
-  there is no way to write to a job's stdin. Edits are a command too,
-  [`replace`](akern/bin/replace), with the text in quoted heredocs, so that
-  nothing in it needs escaping. A provider is started fresh each
-  turn, with the whole conversation (`claude` keeps its `claude` between
+- **One tool.** `shell` is the only tool, and there is no way to write to a
+  job's stdin. A provider is started fresh each turn, with the whole conversation (`claude` keeps its `claude` between
   turns, so that Claude Code's prompt cache holds, and gives it only what is new).
 
 What it shows is the part that does not depend on the language: one stream,

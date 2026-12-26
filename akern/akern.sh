@@ -13,10 +13,13 @@
 # Exits 1 if its last run ended in an error (the provider failed), so a parent
 # can tell a sub-agent that gave up from one that is done.
 # The environment says the rest:
-#   AKERN_PROVIDER  NAME runs providers/NAME.sh; openai if unset (echo: no key needed)
-#   AKERN_MODEL     the model the provider asks for
-#   AKERN_EFFORT    how hard the model thinks: low, medium, high…; the provider's default if unset
-# A session keeps what /provider, /model and /effort chose, over these.
+#   AKERN_PROVIDER  openai (if unset), anthropic, claude, or echo (no key needed): providers/NAME.sh
+#   AKERN_MODEL     the model; the provider's default if unset
+#   AKERN_EFFORT    how hard it thinks: low, medium, high…; likewise
+#   AKERN_SHELL     what runs its commands; bash if unset
+# To change one, end akern, and run it again on the same session.
+
+[[ ${1-} == -h || ${1-} == --help ]] && { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit; }
 
 exec 3>&- 4>&-             # close inherited fds 3 and 4 to free them
 export AKERN_SESSION=${1:-$(mktemp "${TMPDIR:-/tmp}/akern-session-XXXXXX")}

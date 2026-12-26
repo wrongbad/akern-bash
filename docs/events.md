@@ -13,15 +13,12 @@ types are ignored by everyone.
 | Event | Put by | Fields | Effect |
 |---|---|---|---|
 | `hello` | `input`, first | `session`, `provider`, `model`, `typing` (stdin is a terminal: a person types, and gets a prompt) | shown: the session's path, to resume it |
-| `send` | `input` (a typed line), `model` (a turn failed, and the context went back), or a command | `content`: a string, or content blocks (objects with a `type`); `when`: `turn` (default) or `now` | queued in the inbox; with no content, an `error` instead |
-| `set` | `input` (a typed `/provider NAME [MODEL]`, `/model NAME`, `/effort LEVEL`; `default` is `""`), or a command | settings: `provider`, `model`, `effort`, each a string; `""` is the provider's default | `model` changes them, and says `settings`; a provider that differs starts with its defaults for the rest |
-| `usage` | `input` (a typed `/usage`) | the last `turn_end`'s `usage`, as is: `input`, `output`, `cache_read`, `cache_write`; none before the first turn | shown: `context`, the sum of `input`, `cache_read` and `cache_write`: how full the context was when that turn started |
-| `list` | `input` (a typed `/provider`, `/model`, `/effort`), or a command | `key`: a setting | `model` says its choices: `options` |
+| `send` | `input` (a typed line), or a command | `content`: a string, or content blocks (objects with a `type`); `when`: `turn` (default) or `now` | queued in the inbox; with no content, an `error` instead |
 | `abort` | a command | `jobs`: `true` also kills jobs, whose results are then dropped | the inbox ends the run: provider stopped (`preempt`), calls killed (`cancel`), what was sent and is still queued handed back |
 | `rpc` | a command, from `acp.sh` | `id`, `method`: of a client's JSON-RPC message; the `send` or `abort` it stands for, if any, is the next event it puts | `acp.jq` answers it |
 | `eof` | `input`, at the end of stdin | | the kernel exits once nothing is left |
 | `exit` | `inbox` when done, or a command | | every actor stops; `input` stops following the bus |
-| `error` | `input` for a bad command; `inbox` for a `send` with nothing to send; `model` for a `set` or `list` it cannot do, and providers | `where`, `message` | shown only |
+| `error` | `input` for a bad command; `inbox` for a `send` with nothing to send; providers | `where`, `message`; from a provider, `rejected`: whether it is for what was asked, so that asking again would fail again | shown; if `rejected`, the context goes back |
 
 ## Inbox
 
@@ -45,17 +42,16 @@ types are ignored by everyone.
 | `turn_start` | `run`, `turn` | `continue` |
 | `text_delta`, `thinking`, and anything else a provider writes | as the provider writes them | streaming; for display. `thinking`, with no fields: the model starts to think (what it thinks is not shown) |
 | `message` | `source: assistant`; `run`, `turn`, `message` | the provider's `result`; `tool_use` blocks kept only when `stop` is `tool_use`; none when it has no content |
-| `settings` | `provider`, `model`, `effort` | a `set` changed them: what the next turn asks for. Resuming, the last one is what the session starts with, over the environment. `tools` runs every call with them as `AKERN_PROVIDER`, `AKERN_MODEL` and `AKERN_EFFORT`, so a sub-agent asks the same |
-| `options` | `key`, `provider`, `current`, `default`, `choices` | a `list`: the providers (the scripts whose second line says `# NAME: a provider`), or what the provider's `--list` printed |
-| `turn_end` | `run`, `turn`; `stop`: `end_turn`, `tool_use`, `max_tokens`, `aborted`, `error`…; `usage` | after the message; `error` when the provider gave no result, or one that does not read |
+| `reverted` | `message` | the context was rejected, and went back; the inbox tells the model |
+| `turn_end` | `run`, `turn`; `stop`: `end_turn`, `tool_use`, `max_tokens`, `refusal`, `aborted`, `error`…; `usage` | after the message; `error` when the provider gave no result, or one that does not read |
 
 ## Tools
 
 | Event | Fields | When |
 |---|---|---|
-| `tool_start` | `call`, `name`, `input` | for each `tool_use` of an assistant message |
+| `tool_start` | `call`, `pid`, `name`, `input` | for each `tool_use` of an assistant message, once it runs; `pid` is its process group, and is not there if it is not run |
 | `job` | `call` | the call still runs when its `wait` runs out |
-| `block` | `call`; `block`: its `tool_result`, text `[exit N]`, `[killed]` (stopped by the kernel) or `[not run]` (no such tool, or no command), then the output; or, for output over 100 000 bytes, only its size, its line count and the file it is in (output that is not text: its size and file), plus `name`, `status`, `ran`; and when the output is too long, `preview`: `lines`, and the `head` and `tail` lines (5 each) for the screen, which the model does not get. A command that succeeds and prints a PNG, JPEG, GIF or WebP image (3 MB at most) gets an `image` block after the text, its header `[exit 0; image/png, N bytes]` | the call ended |
+| `block` | `call`; `block`: its `tool_result`, text `[exit N]`, `[killed]` (stopped by the kernel) or `[not run]` (no such tool, or no command), then the output, plus `name`, `status`, `ran`. Output that is a PNG, JPEG, GIF or WebP image is an `image` block after the text, which names its type and size; of other output that is not text, only its size and file | the call ended |
 
 ## Files
 
@@ -64,10 +60,10 @@ types are ignored by everyone.
 | `S` | the session: every event, deltas included |
 | `S.d/bus` | the bus: every event said, as said, this run; what `input` follows |
 | `S.d/context.jsonl` | the model actor's context: every message, oldest first, as the model has edited it; made from `S` if it is not there |
-| `S.d/context.jsonl.ok`, `.failed` | the context after the last turn that did not fail; and the one that did, put aside |
+| `S.d/context.jsonl.ok`, `.sent`, `.rejected` | the last context a provider took; the one sent this turn; and the last that was rejected |
 | `S.d/request.json` | the last request sent to a provider |
 | `S.d/calls/ID.out` | a call's stdout and stderr, all of it (in ID, anything but letters, digits, `_` and `-` becomes `_`) |
-| `S.d/calls/ID.pid`, `.status`, `.killed`, `.job` | its process, how it ended, whether it was killed, and whether it went on as a job |
+| `S.d/calls/ID.status`, `.killed`, `.job` | how it ended, whether it was killed, and whether it went on as a job |
 | `S.d/claude/` | the `claude` provider's: `state.json` (what its `claude` holds), and a directory for the `claude` it keeps: its stdin (a fifo), stdout (`out`), stderr, pid, and the calls it waits on |
 
 ## Providers
@@ -78,13 +74,12 @@ also keeps in `S.d/request.json`:
 
 | Field | |
 |---|---|
-| `model` | the setting: `AKERN_MODEL`, `/model`, or `""` |
-| `effort` | the setting: `AKERN_EFFORT`, `/effort`, or `""`, the provider's default |
+| `model` | `AKERN_MODEL`, or `""`: the provider's default |
+| `effort` | `AKERN_EFFORT`, or `""`: the provider's default |
 | `session` | the session file's path, `S` |
 | `system` | the system prompt: what [`akern/system-prompt.sh`](../akern/system-prompt.sh) printed |
 | `messages` | the conversation: `{"role":"user"\|"assistant","content":[…]}`, content blocks `text`, `tool_use` (`id`, `name`, `input`) and `tool_result` (`tool_use_id`, `content`, and `name`, `status`, `ran`) |
-| `tools` | [akern/tools.json](../akern/tools.json): `name`, `description`, `input_schema` |
-| `params` | `{}` |
+| `tools` | [akern/tools.json](../akern/tools.json), naming `AKERN_SHELL`: `name`, `description`, `input_schema` |
 
 Every `tool_use` is answered by a `tool_result` in the next user message:
 for a call that went on as a job, a note, and its result comes later as text;
@@ -104,27 +99,8 @@ last, the one that counts:
 On `SIGTERM` it stops, and writes its `result` with `stop: aborted` and what it
 has so far. A provider that exits without a `result` ends the turn `error`.
 
-Its second line says it is one, `# NAME: a provider …`, so `/provider` lists it
-and may choose it. Run as `NAME.sh --list KEY`, it reads nothing, and prints
-the choices for a setting, `model` or `effort`, as
-`{"choices":[…],"default":"…"}`, or says why not on stderr and exits non-zero.
-A `set` of a choice other than a model must be one it lists, if it lists any.
-
-| Provider | `--list model` | `--list effort` | `effort` is |
-|---|---|---|---|
-| `openai` | the server's `GET /models`, sorted | `none` to `xhigh` | `reasoning_effort` |
-| `anthropic` | the API's `GET /v1/models` | `low` to `max` | `output_config.effort` (else `high`) |
-| `claude` | `fable`, `opus`, `sonnet`, `haiku` | `low` to `max` | `--effort` (else `params.effort`) |
-| `echo` | none | none | not used |
-
 A provider runs once per turn, but what it starts need not: `claude`
 keeps a `claude` process for the session in `S.d/claude`, and ends it when
 the model actor, its parent, is gone. Each turn it checks that the request
 goes on from what that `claude` holds, and starts a new one, given the whole
 conversation, when it does not.
-
-| Provider | `params` it reads |
-|---|---|
-| `openai` | any: merged into the request body |
-| `anthropic` | any: merged into the request body over its defaults (`thinking`, `output_config`, `fallbacks`, `cache_control`, `max_tokens`); `null` leaves a field out |
-| `claude` | `effort` (`--effort`), `max_tokens` (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`) |
