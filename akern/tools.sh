@@ -7,6 +7,7 @@
 #   echo '{"type":"message","source":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"shell","input":{"command":"date"}}]}}' | akern/tools.sh
 . "$(dirname "$0")/lib.sh"
 
+huge=10000000 # bytes of output: more than any context holds, so it is not even read
 declare -A running=() # call id: its process group, once it is known; else ?
 mkdir -p "$session.d/calls"
 detach=(setsid)
@@ -64,7 +65,9 @@ run_call() {
     # What it printed: an image, text, or neither: then only its size, and where it is.
     local media size out
     media=$(media "$c.out") size=$(($(wc -c <"$c.out"))) # $((…)): wc pads
-    if [[ $media ]]; then
+    if ((size > huge)); then
+        out=$(jq -nc --arg t "[$status]"$'\n'"[$size bytes, not shown. It is in $c.out]" '[{type:"text", text:$t}]')
+    elif [[ $media ]]; then
         out=$(base64 <"$c.out" | tr -d '\n' | jq -Rsc --arg h "[$status]"$'\n'"[$media, $size bytes]" --arg m "$media" \
             '[{type:"text", text:$h}, {type:"image", source:{type:"base64", media_type:$m, data:.}}]')
     else
@@ -72,8 +75,8 @@ run_call() {
             (contains("\u0000") or ((split("\ufffd") | length - 1) * 8 > length)) as $binary
             | [{type:"text", text:"[\($st)]\n\(if $binary then "[\($size) bytes, not text, not shown. It is in \($out)]" else . end)"}]' "$c.out")
     fi
-    say "$(jq -c --arg id "$id" --arg name "$name" --arg st "$status" --argjson ran $((SECONDS - start)) '{type:"block",
-        call:$id, block:{type:"tool_result", tool_use_id:$id, is_error:false, content:., name:$name, status:$st, ran:$ran}}' <<<"$out")"
+    say "$(jq -c --arg id "$id" --arg name "$name" --arg st "$status" --arg file "$c.out" --argjson ran $((SECONDS - start)) '{type:"block",
+        call:$id, output:$file, block:{type:"tool_result", tool_use_id:$id, is_error:false, content:., name:$name, status:$st, ran:$ran}}' <<<"$out")"
 }
 
 # media FILE: an image's media type, by its first bytes; nothing for anything else.

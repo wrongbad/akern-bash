@@ -5,10 +5,10 @@
 # The request's messages as the API takes them: a tool_result without the facts
 # akern keeps beside it (name, status, ran), a tool_use's input always an
 # object, its name after $prefix (claude's MCP names), and no x- blocks or
-# fields.
+# fields. Of the message, role and content: other providers may keep more in it.
 def api_messages($prefix):
   def plain: with_entries(select(.key | startswith("x-") | not));
-  map(.content |= if type != "array" then . else map(
+  map({role, content} | .content |= if type != "array" then . else map(
       if (.type // "" | startswith("x-")) then empty
       elif .type == "tool_result" then del(.name, .status, .ran) | plain
       elif .type == "tool_use" then plain | .name = $prefix + .name

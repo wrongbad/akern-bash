@@ -629,8 +629,9 @@ say so.
 ### 9. Forgetting
 
 The context is a file, and the model has a shell, so it can already edit its
-context. The system prompt says where the file is, and each turn's results end
-with how full it is, `[context: 48213 of 200000 tokens]`, if the provider says. When to
+context. The system prompt says where the file is, and after each of its
+replies it is told how full that is, `[context: 48213 of 200000 tokens]`, if the
+provider says; so are you, when its turn ends. When to
 forget, and what, is up to the model. The session file still has every message.
 
 A bad edit, a result too big to send or a dead provider all look the same: a

@@ -14,7 +14,10 @@
 open= busy= abort= stop= eof= settled=1 # busy: the model is talking
 queue=() news=() calls=() # what was sent; jobs' results; the turn's calls, in order
 declare -A pending=() results=() jobs=() pids=() # pids: the process group of each call that was started
-used=0 limit= # the context's tokens, after the last turn; and what it holds, if known
+# How full the context was after the model's last reply, if the provider said: from a turn_end.
+how_full='(.usage // {} | add // 0) as $used | select($used > 0)
+    | "context: \($used)\(if .limit then " of \(.limit)" else "" end) tokens"'
+meter=$(grep '^{"type":"turn_end"' "$session" 2>/dev/null | jq -r "$how_full" | tail -n 1)
 run=$(grep -c '^{"type":"run_start"' "$session" 2>/dev/null)
 
 # cancel ID...: the tools kill these calls.
@@ -39,11 +42,13 @@ deliver() {
             tool_use_id:$id, content:[{type:"text", text:"[a job now: its result comes later, in a message of its own. Its output: \($c).out. Its process group is \($pid); to stop it: kill -- -\($pid)]"}]}')
         content+=("${results[$id]}")
     done
-    ((used && ${#content[@]})) && # the last answer ends with how full the context is
-        content[-1]=$(jq -c --arg t "[context: $used${limit:+ of $limit} tokens]" '.content += [{type:"text", text:$t}]' <<<"${content[-1]}")
+    # How full the context is: at the end of the last answer; without one, before what was typed.
+    [[ $meter ]] && ((${#content[@]})) &&
+        content[-1]=$(jq -c --arg t "[$meter]" '.content += [{type:"text", text:$t}]' <<<"${content[-1]}")
     calls=() results=()
     if [[ ! $abort ]] && ((${#queue[@]} + ${#news[@]})); then
         ((${#content[@]})) && source=results+inbox || source=inbox
+        [[ $source == inbox && $meter ]] && content+=("{\"type\":\"text\",\"text\":\"[$meter]\"}")
         content+=("${queue[@]}" "${news[@]}") queue=() news=()
     fi
     if ((${#content[@]})); then
@@ -94,7 +99,7 @@ while IFS= read -r line; do
             done < <(jq -r '.message.content[] | select(.type == "tool_use") | .id' <<<"$line") ;;
         '{"type":"turn_end"'*)
             busy=
-            read -r used limit < <(jq -r --arg limit "$limit" '"\(.usage // {} | add // 0) \(.limit // $limit)"' <<<"$line")
+            now=$(jq -r "$how_full" <<<"$line") && meter=${now:-$meter}
             [[ $line =~ \"stop\":\"([a-z_]+)\" ]] && stop=${BASH_REMATCH[1]} ;;
         '{"type":"job"'*)
             [[ $line =~ $CALL ]] && id=${BASH_REMATCH[1]} || continue

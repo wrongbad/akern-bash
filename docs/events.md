@@ -52,7 +52,7 @@ types are ignored by everyone.
 |---|---|---|
 | `tool_start` | `call`, `pid`, `name`, `input` | for each `tool_use` of an assistant message, once it runs; `pid` is its process group, and is not there if it is not run |
 | `job` | `call` | the call still runs when its `wait` runs out |
-| `block` | `call`; `block`: its `tool_result`, text `[exit N]`, `[killed]` (stopped by the kernel) or `[not run]` (no such tool, or no command), then the output, plus `name`, `status`, `ran`. Output that is a PNG, JPEG, GIF or WebP image is an `image` block after the text, which names its type and size; of other output that is not text, only its size and file | the call ended |
+| `block` | `call`; `output`: the file with all it printed; `block`: its `tool_result`, text `[exit N]`, `[killed]` (stopped by the kernel) or `[not run]` (no such tool, or no command), then the output, plus `name`, `status`, `ran`. Output that is a PNG, JPEG, GIF or WebP image is an `image` block after the text, which names its type and size; of other output that is not text, only its size and file | the call ended |
 
 ## Files
 
@@ -84,7 +84,8 @@ also keeps in `S.d/request.json`:
 
 Every `tool_use` is answered by a `tool_result` in the next user message:
 for a call that went on as a job, a note, and its result comes later as text;
-for one whose result is not in the context, `[interrupted: …]`.
+for one whose result is not in the context, `[interrupted: …]`. A message may have fields
+of other providers: a provider sends its server only what it knows.
 
 It writes events on stdout, one per line: anything to show (`text_delta` with `text`,
 `thinking` when the model starts to think, `error` with `where` and `message`, …), which goes onto the bus as it is, and
@@ -94,7 +95,7 @@ last, the one that counts:
 |---|---|
 | `type` | `result` |
 | `stop` | `end_turn`, `tool_use`, `max_tokens`, `aborted`, `error`, … |
-| `message` | the assistant message: `role`, and `content`, blocks `text` and `tool_use` |
+| `message` | the assistant message: `role`, and `content`, blocks `text` and `tool_use`; and, if it likes, a field named after the provider, with whatever it wants back in later requests |
 | `usage` | `input`, `output`, `cache_read`, `cache_write` (tokens) |
 | `limit` | the tokens the model's context holds, if it knows |
 

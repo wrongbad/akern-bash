@@ -15,12 +15,17 @@ def green($s): tag($s; 32);
 def red($s): tag($s; 31);
 def yellow($s): tag($s; 33);
 
-# a result's output: its text after the [exit N] line, or its first and last 500 characters.
-def output:
+# a result's output: its text after the [exit N] line, or of each end, 3 lines or 200
+# characters, whichever is less, and the file that has it all.
+def output($file):
   (map(select(.type == "text").text) | join("\n") | split("\n")[1:] | join("\n") | rtrimstr("\n"))
   | if . == "" then . else
-      (if length > 1000 then "\(.[:500])\n… \(length - 1000) more characters …\n\(.[-500:])" else . end)
-      | green("output") + gsub("\n"; "\n       ") + "\n" end;
+      (split("\n") as $lines | ($lines[:3] | join("\n")[:200]) as $head | ($lines[-3:] | join("\n")[-200:]) as $tail
+       | (length - ($head + $tail | length)) as $more
+       | if $more > 1 then [$head, $tail] else [.] end
+       | map(gsub("\n"; "\n       "))
+       | join("\n" + (yellow("... \($more) more characters in \($file)") | rtrimstr(" ")) + "\n       "))
+      | green("output") + . + "\n" end;
 
 def command: (.input.command | strings) // "\(.name) \(.input | tojson)";
 def tool: if .input.command then "bash" else .name end;
@@ -56,7 +61,11 @@ foreach (inputs | fromjson? // empty) as $e ({calls: {}, open: false, bol: true,
          ($e.block.status // "done") as $s
          | .out = (if $s == "exit 0" then green($s) else red($s) end)
                   + (.calls[$e.call] // $e.block.name) + "\n"
-                  + ($e.block.content | if type == "array" then output else "" end)
+                  + ($e.block.content | if type == "array" then output($e.output) else "" end)
+       elif $e.type == "turn_end" and $e.stop == "end_turn" then
+         ($e.usage // {} | add // 0) as $used
+         | if $used == 0 then . else
+             .out = (cyan("context: \($used)\(if $e.limit then " of \($e.limit)" else "" end) tokens") | rtrimstr(" ")) + "\n" end
        elif $e.type == "turn_end" and $e.stop == "aborted" then .out = yellow("stopped") + "\n"
        elif $e.type == "turn_end" and ($e.stop == "max_tokens" or $e.stop == "refusal") then .out = yellow("stopped") + $e.stop + "\n"
        elif $e.type == "retry" then .out = yellow("waiting") + "\($e.seconds)s, to ask again: \($e.message)\n"

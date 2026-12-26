@@ -39,6 +39,7 @@ body=$(jq -c --arg fallback "${OPENAI_MODEL-}" '
                  | {role:"assistant", content:($c | text | if . == "" then null else . end)}
                    + if $calls == [] then {} else {tool_calls:[$calls[]
                        | {id, type:"function", function:{name, arguments:(.input | tojson)}}]} end
+                   + (.openai // {})
              else
                  ($c[] | select(.type == "tool_result") | {role:"tool", tool_call_id:.tool_use_id, content:(.content
                      | text + if images != [] then "\n(its image is in the next user message)" else "" end)}),
@@ -53,7 +54,9 @@ body=$(jq -c --arg fallback "${OPENAI_MODEL-}" '
 
 # The stream, as it comes: thinking when reasoning starts (a delta's
 # reasoning_content or reasoning), a text_delta for each piece of text; at its end, the
-# result. post.sh sends it; the key and the body go to it on stdin, not as arguments.
+# result. What it thinks is kept in the message, in a field of our own, by the name its
+# server has for that, and sent back the same way, even if empty: the model goes on
+# from it after a call, and some servers insist. post.sh sends it; the key and the body go to it on stdin, not as arguments.
 exec {sse}< <(exec "$here/post.sh" --longest "$longest" "$base/chat/completions" 2>&1 \
     < <(printf '%s\n' 'Content-Type: application/json' "Authorization: Bearer ${OPENAI_API_KEY-}" '' "$body"))
 child=$!
@@ -67,7 +70,19 @@ while IFS= read -r line; do
 done < <(jq -nRc --unbuffered <&"$sse" '
     def stop: {stop:"end_turn", tool_calls:"tool_use", function_call:"tool_use",
                length:"max_tokens", content_filter:"refusal"}[.] // .;
-    foreach ((inputs | rtrimstr("\r")), null) as $l ({text:"", calls:[], stop:null, usage:null, err:"", thinking:false};
+    # A piece of what it thinks, by the name its server has for that.
+    def think($delta):
+        reduce ("reasoning_content", "reasoning") as $name (.; if $delta[$name] == null then . else .[$name] += $delta[$name] end)
+        | if $delta.reasoning_details == null then . else # OpenRouter has these
+            reduce $delta.reasoning_details[] as $d (.reasoning_details //= [];
+                {"reasoning.text":"text", "reasoning.summary":"summary"}[$d.type // ""] as $key
+                | .reasoning_details[-1] as $last
+                | if $key and $last.type == $d.type and ($last.signature // "") == "" then # its signature comes last
+                    .reasoning_details[-1] = $d + ($last | with_entries(select(.value != null)))
+                        + {($key): (($last[$key] // "") + ($d[$key] // ""))}
+                  else .reasoning_details += [$d] end) end; # a new one; or encrypted, which comes whole
+    def thinks: any(.[]; length > 0);
+    foreach ((inputs | rtrimstr("\r")), null) as $l ({text:"", calls:[], stop:null, usage:null, err:"", thoughts:{}};
         .emit = []
         | if $l == null then
             ([.calls[] | select(. != null)] | length > 0) as $calls # some servers say "stop" with calls
@@ -76,7 +91,7 @@ done < <(jq -nRc --unbuffered <&"$sse" '
                 message:{role:"assistant", content:(
                     [if .text != "" then {type:"text", text:.text} else empty end]
                     + [.calls[] | select(. != null) | {type:"tool_use", id, name,
-                        input:(.arguments | if . == "" then {} else (fromjson? // {}) end)}])},
+                        input:(.arguments | if . == "" then {} else (fromjson? // {}) end)}]), openai:.thoughts},
                 usage:(.usage | {input:((.prompt_tokens // 0) - (.prompt_tokens_details.cached_tokens // 0)),
                     output:(.completion_tokens // 0), cache_read:(.prompt_tokens_details.cached_tokens // 0),
                     cache_write:0})}]
@@ -86,9 +101,10 @@ done < <(jq -nRc --unbuffered <&"$sse" '
               else
                 ($c.choices[0]? // {}) as $ch
                 | ($ch.delta.content // "") as $t
-                | if ($ch.delta.reasoning_content // $ch.delta.reasoning // "") != "" and (.thinking | not)
-                  then .thinking = true | .emit += [{type:"thinking"}] else . end
-                | if $t != "" then .text += $t | .thinking = false | .emit += [{type:"text_delta", text:$t}] else . end
+                | (.thoughts | thinks) as $already
+                | .thoughts |= think($ch.delta)
+                | if (.thoughts | thinks) and ($already | not) then .emit += [{type:"thinking"}] else . end
+                | if $t != "" then .text += $t | .emit += [{type:"text_delta", text:$t}] else . end
                 | reduce ($ch.delta.tool_calls // [])[] as $tc (.; # by index; without one, by id, or the last
                     ($tc.index // (if $tc.id then [.calls[] | .id?] | index($tc.id) // length else null end)
                         // ([(.calls | length) - 1, 0] | max)) as $i
