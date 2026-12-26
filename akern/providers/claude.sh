@@ -31,9 +31,8 @@ stopped= tail_pid=
 trap 'stopped=1; [[ $tail_pid ]] && kill "$tail_pid" 2>/dev/null' TERM
 IFS= read -r request
 
-fail() { # MESSAGE: says it, and the result of a failed turn. "API Error: 400 …" says its status
-    jq -nc -L "$here" --arg m "claude: $1" 'include "error";
-        (failed($m; $m | capture("API Error: (?<n>[0-9]+)").n // null) | .rejected |= (. or ($m | contains("too long")))),
+fail() { # MESSAGE: says it, and the result of a failed turn
+    jq -nc --arg m "claude: $1" '{type:"error", where:"provider", message:$m},
         {type:"result", stop:"error", message:{role:"assistant", content:[]}}'
     exit 0
 }
@@ -101,7 +100,7 @@ jq -n -L "$here" --arg p "$prefix" --argjson alive "$alive" --slurpfile req "$re
       then {mode:"feed", answers:[], chunks:($tail | chunks), settle:1}
       else {mode:"start", answers:[], chunks:($r | thoughtless | chunks), settle:0} end
     | . + {setup:$setup, last:($r[-1].role // ""),
-           mcp:[$setup.tools[] | {name, description, inputSchema:.input_schema}],
+           limit:$s.limit, mcp:[$setup.tools[] | {name, description, inputSchema:.input_schema}],
            allowed:([$setup.tools[].name | $p + .] | join(","))}' >"$D/plan.json" 2>"$D/plan.err" ||
     fail "$(sed 's/^jq: error (at [^)]*): //' "$D/plan.err")"
 {
@@ -159,7 +158,8 @@ if [[ $mode == start ]]; then
 fi
 exec {w}<>"$cdir/in" || fail "cannot open claude's stdin"
 [[ $mode == start ]] &&
-    printf '%s\n' '{"type":"control_request","request_id":"akern-init","request":{"subtype":"initialize","sdkMcpServers":["akern"]}}' >&"$w"
+    printf '%s\n' '{"type":"control_request","request_id":"akern-init","request":{"subtype":"initialize","sdkMcpServers":["akern"]}}' \
+        '{"type":"control_request","request_id":"akern-limit","request":{"subtype":"get_context_usage","detail":"summary"}}' >&"$w"
 
 # What claude says, from where the last turn stopped reading, after the calls
 # held from it, one line out for each line in (E at the end):
@@ -178,7 +178,7 @@ exec {r}< <(exec jq -nRr --unbuffered -L "$here" --slurpfile plan "$D/plan.json"
         | if type == "string" then {type:"text", text:.}
           else .[] | if .type == "text" then {type:"text", text} else {type:"image", data:.source.data, mimeType:.source.media_type} end end]};
     $plan[0] as $plan
-    | foreach (inputs, null) as $l (fresh;
+    | foreach (inputs, null) as $l (fresh + {limit:$plan.limit}; # what its context holds: it says so once
         .out = "-"
         | if $l == null then .out = "E " + (del(.out, .emit) | tojson)
           else (($l | fromjson?) // {}) as $m
@@ -200,6 +200,7 @@ exec {r}< <(exec jq -nRr --unbuffered -L "$here" --slurpfile plan "$D/plan.json"
               step($m.event)
               | if .done then .out = "S " + (del(.out, .emit) | tojson)
                 elif .emit != [] then .out = "P " + (.emit[0] | tojson) else . end
+            elif $m.response.response?.rawMaxTokens? then .limit = $m.response.response.rawMaxTokens
             elif $m.type == "result" then .out = "R " + $l
             elif $m.type == "x-exit" then .out = "X " + $l
             else . end
@@ -264,7 +265,7 @@ fi
 # to come; after anything else (max_tokens: it would go on by itself), it ends.
 end=${end:2}
 out=$(jq -c -L "$here" --arg p "$prefix" 'include "anthropic";
-    {type:"result", stop:stop_name, message:{role:"assistant", content:content(false; $p)}, usage:usage}' <<<"$end")
+    {type:"result", stop:stop_name, message:{role:"assistant", content:content(false; $p)}, usage:usage, limit}' <<<"$end")
 stop=$(jq -r .stop <<<"$out")
 if [[ $stop == tool_use || $stop == end_turn ]]; then
     echo "$lines" >"$cdir/lines"
@@ -273,7 +274,7 @@ if [[ $stop == tool_use || $stop == end_turn ]]; then
         --slurpfile out <(printf '%s' "$out") \
         --arg cdir "$cdir" 'include "anthropic";
         $out[0] as $out | $out.message.content as $c
-        | {dir:$cdir, setup:$plan[0].setup, phase:(if $out.stop == "tool_use" then "calling" else "ending" end),
+        | {dir:$cdir, limit:$out.limit, setup:$plan[0].setup, phase:(if $out.stop == "tool_use" then "calling" else "ending" end),
            calls:[$c[] | select(.type == "tool_use") | .id],
            fed:($req[0].messages + (if $c == [] then [] else [$out.message] end) | api_messages($p))}' >"$D/state.json"
 else

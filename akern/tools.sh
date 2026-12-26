@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # tools: runs every tool call an assistant message asks for, each in a worker.
 # Kills one on cancel (the inbox decides which), and all at exit, or on a signal.
-# Each runs in a process group of its own, so killing it kills all it started,
-# and the model, told the group of one that goes on as a job, can do so too.
+# Each runs in a session of its own, so killing its process group kills all it
+# started, and the model, told the group of one that goes on as a job, can do so
+# too. And it has no terminal, where asking for a password would wait for good.
 #   echo '{"type":"message","source":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"shell","input":{"command":"date"}}]}}' | akern/tools.sh
 . "$(dirname "$0")/lib.sh"
 
 declare -A running=() # call id: its process group, once it is known; else ?
 mkdir -p "$session.d/calls"
+detach=(setsid)
+command -v setsid >/dev/null || detach=(perl -MPOSIX -e 'setsid; exec @ARGV') # macOS has none
 
 # kill_call ID: SIGTERM to its group, and 2 seconds on, SIGKILL to what is left.
 # One that has not started yet is killed as it does. $c.killed says it was us.
@@ -45,10 +48,8 @@ run_call() {
     elif [[ ! $cmd ]]; then
         echo "no command given" >"$c.out" && status="not run"
     else
-        set -m # a group of its own
-        bare "$shell" -c "$cmd" >"$c.out" 2>&1 </dev/null &
+        { trap - INT QUIT; bare "${detach[@]}" "$shell" -c "$cmd"; } >"$c.out" 2>&1 </dev/null & # bash has & ignore them
         pid=$!
-        set +m
     fi
     put '{type:"tool_start",call:$c.id} + (if $pid == "" then {} else {pid:($pid | tonumber)} end) + {name:$c.name,input:$c.input}' \
         --argjson c "$1" --arg pid "$pid"

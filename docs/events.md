@@ -13,12 +13,12 @@ types are ignored by everyone.
 | Event | Put by | Fields | Effect |
 |---|---|---|---|
 | `hello` | `input`, first | `session`, `provider`, `model`, `typing` (stdin is a terminal: a person types, and gets a prompt) | shown: the session's path, to resume it |
-| `send` | `input` (a typed line), or a command | `content`: a string, or content blocks (objects with a `type`); `when`: `turn` (default) or `now` | queued in the inbox; with no content, an `error` instead |
+| `send` | `input` (a typed line), `model` (a turn failed, and the context went back), or a command | `content`: a string, or content blocks (objects with a `type`); `when`: `turn` (default) or `now` | queued in the inbox; with no content, an `error` instead |
 | `abort` | a command | `jobs`: `true` also kills jobs, whose results are then dropped | the inbox ends the run: provider stopped (`preempt`), calls killed (`cancel`), what was sent and is still queued handed back |
 | `rpc` | a command, from `acp.sh` | `id`, `method`: of a client's JSON-RPC message; the `send` or `abort` it stands for, if any, is the next event it puts | `acp.jq` answers it |
 | `eof` | `input`, at the end of stdin | | the kernel exits once nothing is left |
 | `exit` | `inbox` when done, or a command | | every actor stops; `input` stops following the bus |
-| `error` | `input` for a bad command; `inbox` for a `send` with nothing to send; providers | `where`, `message`; from a provider, `rejected`: whether it is for what was asked, so that asking again would fail again | shown; if `rejected`, the context goes back |
+| `error` | `input` for a bad command; `inbox` for a `send` with nothing to send; providers | `where`, `message` | shown |
 
 ## Inbox
 
@@ -41,10 +41,10 @@ types are ignored by everyone.
 |---|---|---|
 | `system` | `content`: the system prompt | once, after `hello`: what every request of this start of the kernel has |
 | `turn_start` | `run`, `turn` | `continue` |
+| `retry` | `seconds`, `message` | the server is busy: the provider asks it again after so long |
 | `text_delta`, `thinking`, and anything else a provider writes | as the provider writes them | streaming; for display. `thinking`, with no fields: the model starts to think (what it thinks is not shown) |
 | `message` | `source: assistant`; `run`, `turn`, `message` | the provider's `result`; `tool_use` blocks kept only when `stop` is `tool_use`; none when it has no content |
-| `reverted` | `message` | the context was rejected, and went back; the inbox tells the model |
-| `turn_end` | `run`, `turn`; `stop`: `end_turn`, `tool_use`, `max_tokens`, `refusal`, `aborted`, `error`…; `usage` | after the message; `error` when the provider gave no result, or one that does not read |
+| `turn_end` | `run`, `turn`; `stop`: `end_turn`, `tool_use`, `max_tokens`, `refusal`, `aborted`, `error`…; `usage`; `limit` | after the message; `error` when the provider gave no result, or one that does not read |
 
 ## Tools
 
@@ -61,7 +61,7 @@ types are ignored by everyone.
 | `S` | the session: every event, deltas included |
 | `S.d/bus` | the bus: every event said, as said, this run; what `input` follows |
 | `S.d/context.jsonl` | the model actor's context: every message, oldest first, as the model has edited it; made from `S` if it is not there |
-| `S.d/context.jsonl.ok`, `.sent`, `.rejected` | the last context a provider took; the one sent this turn; and the last that was rejected |
+| `S.d/context.jsonl.ok`, `.failed` | the context after the last turn that did not fail; and the one that did, put aside |
 | `S.d/request.json` | the last request sent to a provider |
 | `S.d/calls/ID.out` | a call's stdout and stderr, all of it (in ID, anything but letters, digits, `_` and `-` becomes `_`) |
 | `S.d/calls/ID.status`, `.killed`, `.job` | how it ended, whether it was killed, and whether it went on as a job |
@@ -96,6 +96,7 @@ last, the one that counts:
 | `stop` | `end_turn`, `tool_use`, `max_tokens`, `aborted`, `error`, … |
 | `message` | the assistant message: `role`, and `content`, blocks `text` and `tool_use` |
 | `usage` | `input`, `output`, `cache_read`, `cache_write` (tokens) |
+| `limit` | the tokens the model's context holds, if it knows |
 
 On `SIGTERM` it stops, and writes its `result` with `stop: aborted` and what it
 has so far. A provider that exits without a `result` ends the turn `error`.

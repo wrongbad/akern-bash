@@ -22,7 +22,7 @@ def output:
       (if length > 1000 then "\(.[:500])\n… \(length - 1000) more characters …\n\(.[-500:])" else . end)
       | green("output") + gsub("\n"; "\n       ") + "\n" end;
 
-def command: .input.command // "\(.name) \(.input | tojson)";
+def command: (.input.command | strings) // "\(.name) \(.input | tojson)";
 def tool: if .input.command then "bash" else .name end;
 
 def prompt: blue("you");
@@ -59,6 +59,7 @@ foreach (inputs | fromjson? // empty) as $e ({calls: {}, open: false, bol: true,
                   + ($e.block.content | if type == "array" then output else "" end)
        elif $e.type == "turn_end" and $e.stop == "aborted" then .out = yellow("stopped") + "\n"
        elif $e.type == "turn_end" and ($e.stop == "max_tokens" or $e.stop == "refusal") then .out = yellow("stopped") + $e.stop + "\n"
+       elif $e.type == "retry" then .out = yellow("waiting") + "\($e.seconds)s, to ask again: \($e.message)\n"
        elif $e.type == "error" then .out = red("error") + $e.message + "\n"
        else . end)
       # the agent's line ends before anything else is shown, and with its turn

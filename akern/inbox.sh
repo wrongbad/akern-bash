@@ -14,7 +14,7 @@
 open= busy= abort= stop= eof= settled=1 # busy: the model is talking
 queue=() news=() calls=() # what was sent; jobs' results; the turn's calls, in order
 declare -A pending=() results=() jobs=() pids=() # pids: the process group of each call that was started
-used=0 # the context's tokens, after the last turn
+used=0 limit= # the context's tokens, after the last turn; and what it holds, if known
 run=$(grep -c '^{"type":"run_start"' "$session" 2>/dev/null)
 
 # cancel ID...: the tools kill these calls.
@@ -40,7 +40,7 @@ deliver() {
         content+=("${results[$id]}")
     done
     ((used && ${#content[@]})) && # the last answer ends with how full the context is
-        content[-1]=$(jq -c --arg t "[context: $used tokens]" '.content += [{type:"text", text:$t}]' <<<"${content[-1]}")
+        content[-1]=$(jq -c --arg t "[context: $used${limit:+ of $limit} tokens]" '.content += [{type:"text", text:$t}]' <<<"${content[-1]}")
     calls=() results=()
     if [[ ! $abort ]] && ((${#queue[@]} + ${#news[@]})); then
         ((${#content[@]})) && source=results+inbox || source=inbox
@@ -93,7 +93,8 @@ while IFS= read -r line; do
                 [[ $abort ]] && cancel "$id" # asked for before the provider was stopped
             done < <(jq -r '.message.content[] | select(.type == "tool_use") | .id' <<<"$line") ;;
         '{"type":"turn_end"'*)
-            busy= used=$(jq '.usage // {} | add // 0' <<<"$line")
+            busy=
+            read -r used limit < <(jq -r --arg limit "$limit" '"\(.usage // {} | add // 0) \(.limit // $limit)"' <<<"$line")
             [[ $line =~ \"stop\":\"([a-z_]+)\" ]] && stop=${BASH_REMATCH[1]} ;;
         '{"type":"job"'*)
             [[ $line =~ $CALL ]] && id=${BASH_REMATCH[1]} || continue
@@ -108,7 +109,6 @@ while IFS= read -r line; do
                     (.block.content[] | select(.type == "image"))] | map(tojson) | join(",")' <<<"$line")")
             fi ;;
         '{"type":"tool_start"'*) [[ $line =~ $CALL,'"pid":'([0-9]+) ]] && pids[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]} ;;
-        '{"type":"reverted"'*) news+=("$(jq -c '{type:"text", text:"[\(.message)]"}' <<<"$line")") ;;
         '{"type":"eof"'*) eof=1 ;;
         '{"type":"exit"'*) exit ;;
         *) continue ;;

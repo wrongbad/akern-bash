@@ -10,6 +10,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 base=${OPENAI_BASE_URL:-https://api.openai.com/v1}
+longest=1800 # seconds: it waits 1, 2, 4… for a busy server, and gives up past this
 
 stopped= child=
 trap 'stopped=1; [[ $child ]] && kill "$child" 2>/dev/null' TERM
@@ -53,7 +54,7 @@ body=$(jq -c --arg fallback "${OPENAI_MODEL-}" '
 # The stream, as it comes: thinking when reasoning starts (a delta's
 # reasoning_content or reasoning), a text_delta for each piece of text; at its end, the
 # result. post.sh sends it; the key and the body go to it on stdin, not as arguments.
-exec {sse}< <(exec "$here/post.sh" "$base/chat/completions" 2>&1 \
+exec {sse}< <(exec "$here/post.sh" --longest "$longest" "$base/chat/completions" 2>&1 \
     < <(printf '%s\n' 'Content-Type: application/json' "Authorization: Bearer ${OPENAI_API_KEY-}" '' "$body"))
 child=$!
 [[ $stopped ]] && kill "$child" 2>/dev/null # SIGTERM came before there was a child to stop
@@ -66,12 +67,12 @@ while IFS= read -r line; do
 done < <(jq -nRc --unbuffered <&"$sse" '
     def stop: {stop:"end_turn", tool_calls:"tool_use", function_call:"tool_use",
                length:"max_tokens", content_filter:"refusal"}[.] // .;
-    foreach ((inputs | rtrimstr("\r")), null) as $l ({text:"", calls:[], stop:null, usage:null, err:"", code:null, status:0, thinking:false};
+    foreach ((inputs | rtrimstr("\r")), null) as $l ({text:"", calls:[], stop:null, usage:null, err:"", thinking:false};
         .emit = []
         | if $l == null then
             ([.calls[] | select(. != null)] | length > 0) as $calls # some servers say "stop" with calls
             | .emit = [{type:"result", stop:(if .stop == "end_turn" and $calls then "tool_use" else .stop end),
-                code:(.code // .status), error:((.err | fromjson? | .error | if type == "object" then .message else . end) // (.err | rtrimstr("\n"))),
+                error:((.err | fromjson? | .error | if type == "object" then .message else . end) // (.err | rtrimstr("\n"))),
                 message:{role:"assistant", content:(
                     [if .text != "" then {type:"text", text:.text} else empty end]
                     + [.calls[] | select(. != null) | {type:"tool_use", id, name,
@@ -81,7 +82,7 @@ done < <(jq -nRc --unbuffered <&"$sse" '
                     cache_write:0})}]
           elif $l | test("^data: ?\\{") then
             (($l | sub("^data: ?"; "") | fromjson?) // {}) as $c
-            | if $c.error then .code = ($c.error | objects | .code // .type) | .err += ($c.error | if type == "object" then .message // tojson else tostring end)
+            | if $c.error then .err += ($c.error | if type == "object" then .message // tojson else tostring end)
               else
                 ($c.choices[0]? // {}) as $ch
                 | ($ch.delta.content // "") as $t
@@ -97,17 +98,24 @@ done < <(jq -nRc --unbuffered <&"$sse" '
                 | if $ch.finish_reason then .stop = ($ch.finish_reason | stop) else . end
                 | if $c.usage then .usage = $c.usage else . end
               end
-          elif $l | startswith("x-status: ") then # from post.sh: an error with no body says it
-            .status = ($l[10:] | tonumber? // 0)
-            | if .err == "" and ($l[10:] | tonumber? // 0) >= 400 then .err = "HTTP \($l[10:])" else . end
+          elif $l | startswith("x-event: ") then .emit = [$l[9:] | fromjson] # from post.sh
+          elif $l | startswith("x-status: ") then # an error with no body says it
+            if .err == "" and ($l[10:] | tonumber? // 0) >= 400 then .err = "HTTP \($l[10:])" else . end
           elif $l == "" or ($l | test("^(:|data:|event:|id:|retry:)")) then .
           else .err += $l + "\n" end; # not the stream: an error body, or curl
         .emit[])')
 
 # A stream that ended without a stop was stopped, or failed.
-[[ $result ]] || result='{"type":"result","message":{"role":"assistant","content":[]}}'
-jq -c -L "$here" --arg stopped "$stopped" 'include "error";
+limit=null
+if [[ $result ]]; then # OpenAI does not say what a context holds; OpenRouter and llama.cpp do, and vLLM, by another name
+    limit=$("$here/limit.sh" "$(jq -r .session <<<"$request")" "$(jq -r .model <<<"$body")" "$base/models" \
+        'first(.data[] | select(.id == $model) | .context_length // .max_model_len) // null' \
+        <<<"Authorization: Bearer ${OPENAI_API_KEY-}")
+else
+    result='{"type":"result","message":{"role":"assistant","content":[]}}'
+fi
+jq -c --arg stopped "$stopped" --argjson limit "$limit" '
     (.stop // if $stopped != "" then "aborted" else "error" end) as $stop
-    | if $stop == "error" then failed("openai: "
-        + if (.error // "") != "" then .error else "the stream ended without a reply" end; .code) else empty end,
-      (del(.error, .code) | .stop = $stop)' <<<"$result"
+    | if $stop == "error" then {type:"error", where:"provider", message:("openai: "
+        + if (.error // "") != "" then .error else "the stream ended without a reply" end)} else empty end,
+      (del(.error) | .stop = $stop | .limit = $limit)' <<<"$result"

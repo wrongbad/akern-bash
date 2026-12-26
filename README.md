@@ -417,8 +417,8 @@ There are four:
 | Actor | Listens for | Says | Its job |
 |---|---|---|---|
 | [`input`](akern/input.sh) | the bus; stdin | `hello`; `send`, commands, `eof` | the head: every event comes in here. A typed line is a `send`; a line starting with `{` is a command as is |
-| [`inbox`](akern/inbox.sh) | `send`, `abort`, assistant `message`, `turn_end`, `reverted`, `tool_start`, `job`, `block`, `eof` | `queued`, `error`, `returned`, `run_start`, user `message`, `continue`, `job`, `preempt`, `cancel`, `run_end`, `settled`, `exit` | **when**: what is due goes into the conversation, as one user message, and when the model talks |
-| [`model`](akern/model.sh) | `hello`, `run_start`, `message`, `continue`, `preempt`, `turn_end`, `exit` | `system`, `turn_start`, the provider's events, assistant `message`, `reverted`, `turn_end` | **talking**: `continue` means a turn |
+| [`inbox`](akern/inbox.sh) | `send`, `abort`, assistant `message`, `turn_end`, `tool_start`, `job`, `block`, `eof` | `queued`, `error`, `returned`, `run_start`, user `message`, `continue`, `job`, `preempt`, `cancel`, `run_end`, `settled`, `exit` | **when**: what is due goes into the conversation, as one user message, and when the model talks |
+| [`model`](akern/model.sh) | `hello`, `run_start`, `message`, `continue`, `preempt`, `turn_end`, `exit` | `system`, `turn_start`, the provider's events, assistant `message`, `send`, `turn_end` | **talking**: `continue` means a turn |
 | [`tools`](akern/tools.sh) | assistant `message`, `tool_start`, `job`, `cancel`, `block`, `exit` | `tool_start`, `job`, `block` | **doing**: each `tool_use` runs, each gets a `block` with its `tool_result` |
 
 No actor calls another, and none knows the others exist. The model does not
@@ -560,14 +560,14 @@ a provider that finished just before it was stopped, gets its `cancel` as it
 arrives. **One actor decides; the others hear decisions in order.**
 
 Killing a call has to kill everything it started, so each call runs in a
-process group of its own, and the tools kill the group: `SIGTERM`, and two
-seconds later `SIGKILL`, for whatever is deaf to it.
+session of its own, and the tools kill its process group: `SIGTERM`, and two
+seconds later `SIGKILL`, for whatever is deaf to it. In a session of its own it
+has no terminal either, so a command that asks for a password fails, where it
+would wait for good.
 
 ```bash
-set -m # a group of its own
-bare "$shell" -c "$cmd" >"$c.out" 2>&1 </dev/null &
+{ trap - INT QUIT; bare setsid "$shell" -c "$cmd"; } >"$c.out" 2>&1 </dev/null &
 pid=$!
-set +m
 ```
 
 The worker that starts a call says its group in `tool_start`. A `cancel` that
@@ -630,19 +630,18 @@ say so.
 
 The context is a file, and the model has a shell, so it can already edit its
 context. The system prompt says where the file is, and each turn's results end
-with how full it is, `[context: 48213 tokens]`, if the provider says. When to
+with how full it is, `[context: 48213 of 200000 tokens]`, if the provider says. When to
 forget, and what, is up to the model. The session file still has every message.
 
-A provider may reject what it is sent: a bad edit, or more than fits. So the
-model actor keeps a copy of the last context that was not, and goes back to it,
-with what came since: its long texts cut and its images left out, as one of
-them may be the reason. It says `reverted`, and the inbox tells the model why,
-like any other news. What was rejected is kept in `context.jsonl.rejected`. If
-going back changes nothing, the run ends in an error. Other failures (no
-network, a bad key) leave the context alone.
+A bad edit, a result too big to send or a dead provider all look the same: a
+turn that fails. So the model actor keeps a copy of the context after each turn
+that does not, goes back to it after one that does, and sends the model the
+error, like any other message. The copy is used up by that, so a second failure
+in a row ends the run. What failed, with whatever was typed for it, is kept in
+`context.jsonl.failed`, for the model to look into.
 
-What is new is added to the file only as a turn starts, so every message is
-sent at least once, whatever a command does to the file meanwhile.
+What is new is added to the file only as a turn starts, so an edit made
+meanwhile loses none of it.
 
 ### 10. Ending
 
