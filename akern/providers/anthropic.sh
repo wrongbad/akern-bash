@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # anthropic: a provider for Anthropic's Messages API. Streams the reply.
-#   AKERN_PROVIDER=anthropic akern-bash/akern-bash.sh     needs ANTHROPIC_API_KEY for api.anthropic.com
+#   AKERN_PROVIDER=anthropic akern/akern.sh     needs ANTHROPIC_API_KEY for api.anthropic.com
 # The model is AKERN_MODEL, else ANTHROPIC_MODEL, else claude-opus-5-5;
 # ANTHROPIC_BASE_URL, if set, is where it goes. It asks for adaptive thinking
 # (summarized), high effort, server-side fallbacks and prompt caching; the
 # request's params go over those, and a param set to null leaves its field out
 # ({"thinking":null,"output_config":null,"fallbacks":null} for an older model).
 # The request's effort, if any, is output_config's, over high.
-#   akern-bash/providers/anthropic.sh --list model|effort     the choices: the API's models; the efforts
+#   akern/providers/anthropic.sh --list model|effort     the choices: the API's models; the efforts
 # An overloaded or rate-limited API, a 5xx, a failed connection or an error
 # about in-flight requests is tried again, up to 5 times in all, 1, 2, 4 and
 # 8 s apart, before the stream says anything (post.sh).

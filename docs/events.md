@@ -72,7 +72,7 @@ types are ignored by everyone.
 
 ## Providers
 
-A provider is a program: `AKERN_PROVIDER=NAME` runs `akern-bash/providers/NAME.sh`
+A provider is a program: `AKERN_PROVIDER=NAME` runs `akern/providers/NAME.sh`
 once per turn. It reads one line on stdin, the request, which the model actor
 also keeps in `S.d/request.json`:
 
@@ -81,9 +81,9 @@ also keeps in `S.d/request.json`:
 | `model` | the setting: `AKERN_MODEL`, `/model`, or `""` |
 | `effort` | the setting: `AKERN_EFFORT`, `/effort`, or `""`, the provider's default |
 | `session` | the session file's path, `S` |
-| `system` | the system prompt: what [`akern-bash/system-prompt.sh`](../akern-bash/system-prompt.sh) printed |
+| `system` | the system prompt: what [`akern/system-prompt.sh`](../akern/system-prompt.sh) printed |
 | `messages` | the conversation: `{"role":"user"\|"assistant","content":[…]}`, content blocks `text`, `tool_use` (`id`, `name`, `input`) and `tool_result` (`tool_use_id`, `content`, and `name`, `status`, `ran`) |
-| `tools` | [akern-bash/tools.json](../akern-bash/tools.json): `name`, `description`, `input_schema` |
+| `tools` | [akern/tools.json](../akern/tools.json): `name`, `description`, `input_schema` |
 | `params` | `{}` |
 
 Every `tool_use` is answered by a `tool_result` in the next user message:

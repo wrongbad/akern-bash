@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # openai: a provider for OpenAI's Chat Completions API, or any server that
 # speaks it (OPENAI_BASE_URL: Ollama, vLLM, OpenRouter, …). Streams the reply.
-#   AKERN_PROVIDER=openai AKERN_MODEL=gpt-5 akern-bash/akern-bash.sh     needs OPENAI_API_KEY for api.openai.com
+#   AKERN_PROVIDER=openai AKERN_MODEL=gpt-5 akern/akern.sh     needs OPENAI_API_KEY for api.openai.com
 # The model is AKERN_MODEL, else OPENAI_MODEL; the request's effort is its
 # reasoning_effort.
-#   akern-bash/providers/openai.sh --list model|effort     the choices: the server's models; the efforts
+#   akern/providers/openai.sh --list model|effort     the choices: the server's models; the efforts
 # A failed connection, a 429, a 5xx, an overloaded server or an error about
 # in-flight requests is tried again, before the stream says anything (post.sh).
 # On SIGTERM it stops the request and gives back what it has said so far.

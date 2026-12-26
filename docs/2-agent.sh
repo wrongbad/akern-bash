@@ -2,8 +2,8 @@
 # Chapter 2: an agent. When an answer stops for tool_use, run each call, put
 # the results in one user message, and ask again, until it stops for anything
 # else. One thing at a time: while it works, nobody else can.
-#   docs/2-agent.sh [session.jsonl]     AKERN_PROVIDER, AKERN_MODEL: as for akern-bash
-akern=$(cd "$(dirname "$0")/../akern-bash" && pwd) # the providers, and tools.json
+#   docs/2-agent.sh [session.jsonl]     AKERN_PROVIDER, AKERN_MODEL: as for akern
+akern=$(cd "$(dirname "$0")/../akern" && pwd) # the providers, and tools.json
 session=${1:-session.jsonl}
 provider=$akern/providers/${AKERN_PROVIDER:-openai}.sh
 

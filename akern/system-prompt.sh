@@ -3,9 +3,9 @@
 # it starts: how to work here, where and when it is, and the project's
 # AGENTS.md (or CLAUDE.md) files, from the repository's root down to here.
 cat <<'EOF'
-# akern-bash
+# akern
 
-You work through akern-bash, an agent kernel. Your one tool is `shell`: everything
+You work through akern, an agent kernel. Your one tool is `shell`: everything
 is an ordinary command in it, such as `cat -n f.c`, `grep -rn pattern src`,
 `git`, or a project's scripts.
 

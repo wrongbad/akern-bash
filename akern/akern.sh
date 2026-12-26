@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# akern-bash.sh: an agent kernel in bash. README.md tells the story of how it is built.
+# akern.sh: an agent kernel in bash. README.md tells the story of how it is built.
 #
 # The kernel is one pipeline. Every event goes through every actor, in order,
 # and ends in the session file, and on stdout as a person reads it (show.sh).
@@ -8,7 +8,7 @@
 # object whose first key is "type"; they travel one per line, so a glob on the
 # start of a line routes them. Events: docs/events.md.
 #
-#   akern-bash.sh [SESSION [VIEW]]   resumes SESSION if it exists; starts a new one if none
+#   akern.sh [SESSION [VIEW]]   resumes SESSION if it exists; starts a new one if none
 #   VIEW.jq is how stdout reads, show.jq if none; acp.sh asks for acp.jq
 # Exits 1 if its last run ended in an error (the provider failed), so a parent
 # can tell a sub-agent that gave up from one that is done.

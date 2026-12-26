@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # claude: a provider that asks Claude Code, through the claude CLI on PATH,
 # on the user's Claude subscription. It never touches Claude Code's credentials.
-#   AKERN_PROVIDER=claude akern-bash/akern-bash.sh     AKERN_MODEL: fable, opus, sonnet, haiku, or an id
+#   AKERN_PROVIDER=claude akern/akern.sh     AKERN_MODEL: fable, opus, sonnet, haiku, or an id
 # Without AKERN_MODEL, claude picks. The request's effort (else params.effort)
 # is --effort, and params.max_tokens CLAUDE_CODE_MAX_OUTPUT_TOKENS.
-#   akern-bash/providers/claude.sh --list model|effort     the choices: claude's aliases; its efforts
+#   akern/providers/claude.sh --list model|effort     the choices: claude's aliases; its efforts
 #
 # One claude (claude -p, stream-json) per session, kept between turns: Claude
 # Code continues a conversation's prompt cache only from its own previous
@@ -14,7 +14,7 @@
 # claude starts and is given the history.
 #
 # Claude Code's own tools, settings, CLAUDE.md, memory, skills and other MCP
-# servers are off. akern-bash's tools are an MCP server this script hosts over
+# servers are off. akern's tools are an MCP server this script hosts over
 # claude's stdin and stdout, named akern: the model calls mcp__akern__shell.
 # When it calls, the turn ends with the calls (their prefix stripped), and
 # claude waits; the next turn's tool results answer them.
@@ -142,7 +142,7 @@ start_claude() {
         done
         export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
             CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 DISABLE_COMPACT=1 \
-            MCP_TOOL_TIMEOUT=2147483647 MAX_MCP_OUTPUT_TOKENS=1000000000 # a call waits for akern-bash, which bounds its output
+            MCP_TOOL_TIMEOUT=2147483647 MAX_MCP_OUTPUT_TOKENS=1000000000 # a call waits for akern, which bounds its output
         [[ $max_tokens ]] && export CLAUDE_CODE_MAX_OUTPUT_TOKENS=$max_tokens
         claude "${args[@]}" <>"$cdir/in" >>"$cdir/out" 2>>"$cdir/err" &
         c=$!
@@ -201,7 +201,7 @@ exec {r}< <(exec jq -nRr --unbuffered -L "$here" --slurpfile plan "$D/plan.json"
                     response:{mcp_response:{jsonrpc:"2.0", id:$msg.id, error:{code:-32601, message:"Method not found"}}}}} | tojson) end
             elif $m.type == "control_request" then
               .out = "W " + ({type:"control_response", response:{subtype:"error", request_id:$m.request_id,
-                  error:"akern-bash answers MCP messages only"}} | tojson)
+                  error:"akern answers MCP messages only"}} | tojson)
             elif $m.type == "stream_event" and $m.parent_tool_use_id == null then
               step($m.event)
               | if .done then .out = "S " + (del(.out, .emit) | tojson)

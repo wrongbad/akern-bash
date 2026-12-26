@@ -4,7 +4,7 @@
 # preempt. Keeps the context: every message it has seen. Keeps the settings
 # too, which provider it runs and what the request asks of it, and changes
 # them on set; on list, it says the choices for one of them.
-#   printf '%s\n' '{"type":"message","source":"inbox","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}' '{"type":"continue"}' | akern-bash/model.sh
+#   printf '%s\n' '{"type":"message","source":"inbox","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}' '{"type":"continue"}' | akern/model.sh
 . "$(dirname "$0")/lib.sh"
 
 run=0 turn=0 pid= # pid: the provider of the turn in flight
@@ -104,7 +104,7 @@ start_turn() {
     ((turn++))
     put '{type:"turn_start",run:$r,turn:$t}' --argjson r "$run" --argjson t "$turn"
     if [[ ! -x $program ]]; then
-        put '{type:"error",where:"provider",message:"no provider: akern-bash/providers/\($p).sh"}' --arg p "$provider"
+        put '{type:"error",where:"provider",message:"no provider: akern/providers/\($p).sh"}' --arg p "$provider"
         put '{type:"turn_end",run:$r,turn:$t,stop:"error"}' --argjson r "$run" --argjson t "$turn"
         return
     fi

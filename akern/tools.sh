@@ -2,9 +2,9 @@
 # tools: runs every tool call an assistant message asks for, each in a worker.
 # Kills one on cancel (the inbox decides which), and all at exit. Calls run in
 # the kernel's process group, so Ctrl-C reaches them like everything else.
-# They run with the session's settings, so an akern-bash one starts (a sub-agent)
+# They run with the session's settings, so an akern one starts (a sub-agent)
 # asks the same provider, model and effort as this one.
-#   echo '{"type":"message","source":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"shell","input":{"command":"date"}}]}}' | akern-bash/tools.sh
+#   echo '{"type":"message","source":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"shell","input":{"command":"date"}}]}}' | akern/tools.sh
 . "$(dirname "$0")/lib.sh"
 
 declare -A running=() # call id: its worker's pid

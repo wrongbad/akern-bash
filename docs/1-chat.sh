@@ -2,8 +2,8 @@
 # Chapter 1: someone to talk to. Each line you type goes into the session file
 # as a user message; the whole file goes to a provider, whose text streams to
 # the screen and whose result goes into the file as the next message.
-#   docs/1-chat.sh [session.jsonl]     AKERN_PROVIDER, AKERN_MODEL: as for akern-bash
-akern=$(cd "$(dirname "$0")/../akern-bash" && pwd) # the providers
+#   docs/1-chat.sh [session.jsonl]     AKERN_PROVIDER, AKERN_MODEL: as for akern
+akern=$(cd "$(dirname "$0")/../akern" && pwd) # the providers
 session=${1:-session.jsonl}
 provider=$akern/providers/${AKERN_PROVIDER:-openai}.sh
 

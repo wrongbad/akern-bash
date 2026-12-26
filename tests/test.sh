@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/test.sh: akern-bash's tests, all at once, in parallel. No network, no key:
+# tests/test.sh: akern's tests, all at once, in parallel. No network, no key:
 # the echo provider; for openai.sh and anthropic.sh a mock server (tests/mock.py),
 # and for claude.sh a stand-in claude (tests/bin/claude), both python3.
 #   tests/test.sh [-v] [-l] [NAME...]
@@ -14,7 +14,7 @@
 set -u
 TESTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(dirname "$TESTS")
-AKERN=$REPO/akern-bash
+AKERN=$REPO/akern
 exec 3>&- 4>&- # a kernel's fds, if this runs in one
 unset AKERN_SESSION AKERN_MODEL AKERN_EFFORT OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL \
     ANTHROPIC_API_KEY ANTHROPIC_BASE_URL ANTHROPIC_MODEL
@@ -94,13 +94,13 @@ pids_gone() { local p; for p in $(<"$1"); do gone "$p" || return 1; done; }
 # lines N FILE: FILE has N lines
 lines() { [[ -f $2 && $(wc -l <"$2") -eq $1 ]]; }
 
-# kernel NAME [PROGRAM]: starts akern-bash.sh (or PROGRAM) $T/NAME in a process group
+# kernel NAME [PROGRAM]: starts akern.sh (or PROGRAM) $T/NAME in a process group
 # of its own (PG), stdin a fifo this test holds open on fd IN.
 kernel() {
     local s=$T/$1
     rm -f "$s.in" && mkfifo "$s.in" || fail "mkfifo"
     set -m
-    "$AKERN/${2:-akern-bash.sh}" "$s" <"$s.in" >"$s.stdout" 2>"$s.stderr" &
+    "$AKERN/${2:-akern.sh}" "$s" <"$s.in" >"$s.stdout" 2>"$s.stderr" &
     PG=$!
     set +m
     echo "$PG" >>"$T/pgids"
@@ -381,7 +381,7 @@ t_usage() { # /usage: the last turn's usage, as is; shown as the context it adds
 }
 
 t_terminal() { # at a terminal (script's pty): arrows edit the line, up recalls the last, Ctrl-D ends
-    local cmd=("$AKERN/akern-bash.sh" "$T/s")
+    local cmd=("$AKERN/akern.sh" "$T/s")
     if script -q /dev/null true </dev/null >/dev/null 2>&1; then cmd=(script -q /dev/null "${cmd[@]}") # BSD, macOS
     elif script -qec true /dev/null </dev/null >/dev/null 2>&1; then cmd=(script -qec "$(printf '%q ' "${cmd[@]}")" /dev/null)
     else skip "no script(1) for a pty"; fi
@@ -393,12 +393,12 @@ t_terminal() { # at a terminal (script's pty): arrows edit the line, up recalls 
 
 t_exit_error() { # exit 1 when this kernel's last run ended in an error; not for one before it
     local rc
-    echo hi | AKERN_PROVIDER=nope "$AKERN/akern-bash.sh" s >out 2>&1; rc=$?
+    echo hi | AKERN_PROVIDER=nope "$AKERN/akern.sh" s >out 2>&1; rc=$?
     ((rc == 1)) || fail "a failed run exited $rc, not 1: $(<out)"
     has s '.type == "run_end" and .reason == "error"' || fail "no run_end error"
-    "$AKERN/akern-bash.sh" s </dev/null >out 2>&1; rc=$?
+    "$AKERN/akern.sh" s </dev/null >out 2>&1; rc=$?
     ((rc == 0)) || fail "resumed with no run, it exited $rc: the error was an earlier kernel's"
-    echo again | "$AKERN/akern-bash.sh" s >out 2>&1; rc=$?
+    echo again | "$AKERN/akern.sh" s >out 2>&1; rc=$?
     ((rc == 0)) || fail "resumed, a run that is done exited $rc: $(<out)"
 }
 
@@ -459,7 +459,7 @@ t_acp_error() { # the provider's error answers the prompt; one the model got ove
     wait_for s.stdout '.id == 2'
     exec {IN}>&-
     until_ 10 empty "$PG" || fail "left running: $(procs "$PG")"
-    check s.stdout '[$e[].error.message] == ["no provider: akern-bash/providers/nope.sh", "nothing to send"]' "not the two errors: $(<s.stdout)"
+    check s.stdout '[$e[].error.message] == ["no provider: akern/providers/nope.sh", "nothing to send"]' "not the two errors: $(<s.stdout)"
     printf '%s\n' '{"type":"rpc","id":1,"method":"session/prompt"}' '{"type":"run_start","run":1}' '{"type":"error","where":"provider","message":"old"}' \
         '{"type":"run_end","run":1,"reason":"done"}' '{"type":"settled"}' '{"type":"rpc","id":2,"method":"session/prompt"}' \
         '{"type":"run_start","run":2}' '{"type":"run_end","run":2,"reason":"error"}' | "$AKERN/show.sh" acp >out.jsonl
@@ -692,7 +692,7 @@ t_ids() {
 t_subagent() {
     kernel s
     local q
-    printf -v q %q "$AKERN/akern-bash.sh"
+    printf -v q %q "$AKERN/akern.sh"
     type_ "$(call --arg c "echo \"say hi\" | AKERN_PROVIDER=echo $q" '{command:$c, wait:0}')"
     wait_for s '.type == "message" and (.message.content | tostring | contains("[the job"))' 30
     finish
@@ -708,7 +708,7 @@ t_subagent() {
 t_killtree() { # the job's note says how to stop it, and that stops all of it: a subagent, its actors, its call
     kernel s
     local q sub inner stop
-    printf -v q %q "$AKERN/akern-bash.sh"
+    printf -v q %q "$AKERN/akern.sh"
     printf -v sub %q "$T/sub"
     printf -v inner %q "$(call --arg p "$T/pids" '{command:"sleep 37 & echo $! >>\($p | @sh); wait"}')" # one call: ! splits on ;
     type_ "$(call --arg c "echo $inner | AKERN_PROVIDER=echo $q $sub" '{command:$c, wait:0}')"

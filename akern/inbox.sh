@@ -8,7 +8,7 @@
 # Opens and closes runs, and decides alone when the model talks (continue) and
 # what an abort stops (preempt, cancel), so the other actors hear it in order.
 # Says exit once stdin has ended and nothing is left.
-#   printf '%s\n' '{"type":"send","content":"hi"}' '{"type":"eof"}' | akern-bash/inbox.sh
+#   printf '%s\n' '{"type":"send","content":"hi"}' '{"type":"eof"}' | akern/inbox.sh
 . "$(dirname "$0")/lib.sh"
 
 open= busy= abort= stop= eof= settled=1 # busy: the model is talking

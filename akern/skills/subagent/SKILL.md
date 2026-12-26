@@ -1,14 +1,14 @@
 ---
 name: subagent
-description: Sub-agents: running another akern-bash (or claude, codex, pi…) as a job — starting one, watching it, steering it, stopping it, continuing it. Read it before handing a task to another agent.
+description: Sub-agents: running another akern (or claude, codex, pi…) as a job — starting one, watching it, steering it, stopping it, continuing it. Read it before handing a task to another agent.
 ---
 
 # Sub-agents
 
 A sub-agent is just another agent, run with `shell` like any program, usually
 as a job. It starts with none of your context, works on its own, and its
-result arrives as a message when it exits. Mostly that's another akern-bash:
-`AKERN` below is `akern-bash.sh`, two directories above this file.
+result arrives as a message when it exits. Mostly that's another akern:
+`AKERN` below is `akern.sh`, two directories above this file.
 
 ```
 echo "TASK" | AKERN [SESSION]
