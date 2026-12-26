@@ -20,8 +20,7 @@ echo "TASK" | AKERN [SESSION]
   exists and created if not. Leave it out for a fresh one in `$TMPDIR`; either
   way, its output starts with `session PATH`.
 - `AKERN_PROVIDER`, `AKERN_MODEL`, `AKERN_EFFORT` in the environment pick
-  another provider, model or effort; otherwise it uses yours, as `/provider`,
-  `/model` and `/effort` last set them.
+  another provider, model or effort; otherwise it uses yours.
 
 It works in your directory (`cd DIR && echo … | AKERN` for another), with
 your environment, and runs commands like you do. Like you, it stops and asks
@@ -31,7 +30,7 @@ included.
 
 Other agents work the same way, as long as they have a command line that
 takes a task and exits: `claude -p "…"`, `codex exec "…"`, `pi -p "…"`, and
-so on. Run them as a job, `tail` their output, `killtree` them. How each one
+so on. Run them as a job, `tail` their output, `kill` them. How each one
 keeps and resumes a session is its own; its `--help` will say.
 
 ## Starting one
@@ -56,8 +55,7 @@ Several at once is fine: one call each, each with its own session.
 
 Its output is what a person would see: `session`, its messages (`agent …`),
 its commands and their results. When it exits, all of that arrives as the
-job's result (or, past 100000 bytes, where to find it). Asking it to end with
-a summary makes the end easy to read with `tail`.
+job's result.
 
 `exit 0` means its last run ended as it chose to. `exit 1` means the run
 ended in an error, such as its provider failing (no credits, no network), so
@@ -75,9 +73,9 @@ jq -r 'select(.type == "message" and .source == "assistant") | .message.content[
 
 ## Stopping it
 
-Run the `killtree` from its job's note. That ends it and everything it
-started, its own commands and sub-agents too. Its result still arrives, as
-`exit 143`.
+Run the `kill` from its job's note. It goes to the job's process group: the
+sub-agent, which stops its own commands and sub-agents as it ends. Its result
+still arrives, as `exit 143`.
 
 ## Steering it, or carrying on
 

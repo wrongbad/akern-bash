@@ -8,6 +8,7 @@
 #   AKERN_SESSION  the session file    AKERN_PROVIDER  NAME: providers/NAME.sh
 #                                      AKERN_MODEL     the model it asks for
 #                                      AKERN_EFFORT    how hard it thinks
+#                                      AKERN_SHELL     what runs its commands
 # Run alone, an actor needs none of them: fd 3 is stdout, with a lock of its
 # own, and the session is a scratch one, removed at exit.
 
@@ -15,7 +16,7 @@
 set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # akern/: every script, side by side
 tmp=${TMPDIR:-/tmp}
-provider=${AKERN_PROVIDER:-openai} model=${AKERN_MODEL-} effort=${AKERN_EFFORT-}
+provider=${AKERN_PROVIDER:-openai} model=${AKERN_MODEL-} effort=${AKERN_EFFORT-} shell=${AKERN_SHELL:-bash}
 
 # pipe FD: an anonymous pipe in fd FD, open for reading and writing. The fifo
 # is unlinked at once: nothing to clean up, nothing anyone else can open.
@@ -51,10 +52,6 @@ put() { say "$(jq -nc "${@:2}" "$1")"; }
 
 # join ITEM...: the items, comma-separated: JSON values into an array's insides.
 join() { local IFS=,; echo "$*"; }
-
-# akern's own commands, bin/ here: killtree, replace. Every actor has them, and
-# so every call, and every sub-agent.
-export PATH=$here/bin:$PATH
 
 # bare CMD...: runs CMD, in place of this process, outside this kernel: without
 # the bus, its lock, or its session. An akern it starts is a kernel of its own.

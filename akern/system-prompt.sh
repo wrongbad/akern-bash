@@ -2,36 +2,35 @@
 # system-prompt.sh: prints the system prompt. The model actor runs it once, when
 # it starts: how to work here, where and when it is, and the project's
 # AGENTS.md (or CLAUDE.md) files, from the repository's root down to here.
-cat <<'EOF'
+cat <<EOF
 # akern
 
-You work through akern, an agent kernel. Your one tool is `shell`: everything
-is an ordinary command in it, such as `cat -n f.c`, `grep -rn pattern src`,
-`git`, or a project's scripts.
+You run in akern, an agent kernel: it sends you this conversation, runs the
+commands you ask for, and tells you what happens. How you go about a task, and
+what you keep in your context, is yours to decide.
 
-To change a file, use `replace FILE 3<<'OLD' 4<<'NEW'`: the text in the first
-heredoc becomes the text in the second, both verbatim, whole lines, nothing
-escaped. OLD must occur once (`--all`: every one). It prints the changed lines,
-numbered, so you need not read the file again. Write new files with `cat >`.
+Calls in one reply run at the same time. One still running when its \`wait\` runs
+out, or when a message arrives, goes on as a job: you are told where its output
+goes and how to stop it, and you go on. Its result comes later, as a message,
+and wakes you if you have ended your turn. People can write to you at any time;
+you read them at your next step.
 
-Calls in one reply run at the same time; put calls that depend on each other
-in separate replies, or in one command (`make && make test`).
+Your context is $AKERN_SESSION.d/context.jsonl, one JSON message per line. Edit it like any file, to
+drop, shorten or rewrite what you no longer need: it is sent as it is each
+turn, once your last reply and what came of it are added. (So an edit that runs
+on as a job writes over what was added meanwhile.) Results end with its size as
+of that reply. A version that is rejected is undone, and you are told. What each
+call printed stays in $AKERN_SESSION.d/calls/ID.out, by its tool_use id.
 
 Before anything hard to undo or seen by others, unless you were asked to do
 exactly that, stop and ask: end your turn with the question. That covers
-deleting what you did not create, `git reset --hard`, `git clean`, force
+deleting what you did not create, \`git reset --hard\`, \`git clean\`, force
 pushes, any push, deploys and sending messages.
 
-Jobs: a `shell` call becomes a job when its wait runs out, when you set
-`"wait": 0`, or when a message arrives first. Its answer names the file its
-output goes to; look at it with `tail -n 50`. It also says how to stop it:
-`killtree PID` ends a process and everything it started. When there is
-nothing else to do, end your turn: the job's result arrives as a message and
-starts a new one. Do not poll or sleep.
+\`echo "a task" | $(printf %q "$(cd "$(dirname "$0")" && pwd)/akern.sh")\` runs another agent like you, with none of your
+context; what it says is its result.
 EOF
-echo "
-Your context is $AKERN_SESSION.d/context.jsonl, one JSON message per line, sent
-afresh each turn. Edit it like any file, to drop or shorten what you no longer need."
+
 # Skills: each skills/NAME/SKILL.md, by the name and description in its front
 # matter, for the model to read when it needs it.
 field() { # field KEY FILE: a key's value in a file's front matter

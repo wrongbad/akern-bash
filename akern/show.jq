@@ -15,33 +15,17 @@ def green($s): tag($s; 32);
 def red($s): tag($s; 31);
 def yellow($s): tag($s; 33);
 
-# a result's output: its first 5 lines and last 5, of at most 200 characters,
-# then what its header says was not shown (an image: its type). The lines are
-# the text after the [exit N] line; output too long for the model has none, so
-# they are the block event's preview.
-def output($preview):
-  (map(select(.type == "text").text) | join("\n")) as $t
-  | (if $preview then $preview
-     else $t | split("\n")[1:] | if last == "" then .[:-1] else . end
-       | {lines:length, head:(if length > 10 then .[:5] else . end), tail:(if length > 10 then .[-5:] else [] end)}
-       | .head |= map(if length > 200 then .[:200] + " …" else . end)
-       | .tail |= map(if length > 200 then .[:200] + " …" else . end) end) as $p
-  | ($p.lines - ($p.head | length) - ($p.tail | length)) as $more
-  | ($p.head + (if $more > 0 then ["… \($more) more line\(if $more == 1 then "" else "s" end)"] else [] end) + $p.tail
-     + [$t | capture("^\\[[^;\\]\n]*; (?<n>[^\n]*)\\]") | "[\(.n)]"])
-  | to_entries | map((if .key == 0 then green("output") else "       " end) + .value + "\n") | add // "";
+# a result's output: its text after the [exit N] line, or its first and last 500 characters.
+def output:
+  (map(select(.type == "text").text) | join("\n") | split("\n")[1:] | join("\n") | rtrimstr("\n"))
+  | if . == "" then . else
+      (if length > 1000 then "\(.[:500])\n… \(length - 1000) more characters …\n\(.[-500:])" else . end)
+      | green("output") + gsub("\n"; "\n       ") + "\n" end;
 
 def command: .input.command // "\(.name) \(.input | tojson)";
 def tool: if .input.command then "bash" else .name end;
 
 def prompt: blue("you");
-
-# a setting's value: "" is the provider's default
-def value($v; $default): if $v != "" then $v elif $default != "" then "default (\($default))" else "default" end;
-
-# strings, two spaces apart, in lines of at most $w characters, indented
-def pack($w): reduce .[] as $c ([]; if length > 0 and (.[-1] | length) + 2 + ($c | length) <= $w
-    then .[-1] += "  " + $c else . + [$c] end) | map("      " + . + "\n") | add // "";
 
 # a send's content as text: a string, or its text blocks, with [type] for others
 def said:
@@ -51,7 +35,7 @@ def said:
         elif .type then "[\(.type)]" else empty end) | join(" ")
   else "" end;
 
-foreach (inputs | fromjson? // empty) as $e ({calls: {}, early: {}, open: false, bol: true, prompt: false, typing: false, run: false, out: ""};
+foreach (inputs | fromjson? // empty) as $e ({calls: {}, open: false, bol: true, prompt: false, typing: false, run: false, out: ""};
   .out = ""
   | if $e.type == "text_delta" then
       .out = (if .open then "" else cyan("agent") end) + $e.text
@@ -62,32 +46,19 @@ foreach (inputs | fromjson? // empty) as $e ({calls: {}, early: {}, open: false,
        elif $e.type == "send" then
          if .typing then .prompt = false # the terminal ended the line, with Enter
          else ($e.content | said) as $s | if $s == "" then . else .out = blue("you") + $s + "\n" end end
-       elif ($e.type == "set" or $e.type == "list") and .typing then .prompt = false
-       elif $e.type == "usage" then # typed: the terminal ended the line
-         .prompt = false | .out = green("usage") + "context \($e | (.input // 0) + (.cache_read // 0) + (.cache_write // 0))\n"
        elif $e.type == "thinking" then .out = cyan("thinking") + "\n"
-       elif $e.type == "settings" then
-         .out = green("using") + "\($e.provider), model \(value($e.model; "")), effort \(value($e.effort; ""))\n"
-       elif $e.type == "options" then
-         .out = green($e.key) + (if $e.key == "provider" then "" else "\($e.provider): " end)
-                + value($e.current; $e.default) + "; choose with /\($e.key) NAME, or default\n"
-                + ($e.choices | map(if . == $e.current then . + "*" else . end) | if . == [] then ["(none to list)"] else . end | pack(100))
        elif $e.type == "run_start" then .run = true
        elif $e.type == "run_end" then .run = false | if $e.reason != "done" then .out = yellow($e.reason) + "\n" else . end
        elif $e.type == "tool_start" then
-         .calls[$e.call] = ($e | command)
-         | .out = green($e | tool) + ($e | command) + "\n"
-                  + (if .early[$e.call] then green("background") + ($e | command) + "\n" else "" end)
-         | del(.early[$e.call])
-       elif $e.type == "job" then # the inbox can say it before the tools say tool_start: then it waits
-         if .calls[$e.call] then .out = green("background") + .calls[$e.call] + "\n"
-         else .early[$e.call] = true end
+         .calls[$e.call] = ($e | command) | .out = green($e | tool) + ($e | command) + "\n"
+       elif $e.type == "job" then .out = green("background") + .calls[$e.call] + "\n"
        elif $e.type == "block" then
          ($e.block.status // "done") as $s
          | .out = (if $s == "exit 0" then green($s) else red($s) end)
                   + (.calls[$e.call] // $e.block.name) + "\n"
-                  + ($e.block.content | if type == "array" then output($e.preview) else "" end)
+                  + ($e.block.content | if type == "array" then output else "" end)
        elif $e.type == "turn_end" and $e.stop == "aborted" then .out = yellow("stopped") + "\n"
+       elif $e.type == "turn_end" and ($e.stop == "max_tokens" or $e.stop == "refusal") then .out = yellow("stopped") + $e.stop + "\n"
        elif $e.type == "error" then .out = red("error") + $e.message + "\n"
        else . end)
       # the agent's line ends before anything else is shown, and with its turn
@@ -98,9 +69,8 @@ foreach (inputs | fromjson? // empty) as $e ({calls: {}, early: {}, open: false,
   # a waiting prompt's line ends before anything else is shown, or at exit
   | if .prompt and (.out != "" or $e.type == "exit") then .out = "\n" + .out | .prompt = false else . end
   # and a new one waits when the kernel starts, when a run ends, and when a
-  # command typed between runs is answered
+  # command typed between runs is not one
   | if .typing and ($e.type == "hello" or $e.type == "run_end"
-        or (.run | not) and ($e.type == "settings" or $e.type == "options" or $e.type == "usage"
-            or $e.type == "error" and ($e.where == "set" or $e.where == "list" or $e.where == "command")))
+        or (.run | not) and $e.type == "error" and $e.where == "command")
     then .out += prompt | .prompt = true else . end;
   .out)

@@ -1,118 +1,73 @@
 #!/usr/bin/env bash
 # model: asks the model. A turn starts when the inbox says continue, and runs
 # the provider in a worker, so the actor keeps listening and can stop it on
-# preempt. Keeps the context: every message it has seen. Keeps the settings
-# too, which provider it runs and what the request asks of it, and changes
-# them on set; on list, it says the choices for one of them.
+# preempt.
+# Keeps the context, S.d/context.jsonl: what the model is sent, one message per
+# line, a file it can edit. What is new is added only as a turn starts, so a
+# message is always sent at least once, whatever a command does to the file
+# meanwhile. When a request is rejected (a bad edit, or more than fits), the
+# context goes back to the last that was not, with what came since, its long
+# texts cut and its images left out.
 #   printf '%s\n' '{"type":"message","source":"inbox","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}' '{"type":"continue"}' | akern/model.sh
 . "$(dirname "$0")/lib.sh"
 
 run=0 turn=0 pid= # pid: the provider of the turn in flight
 ctx=$session.d/context.jsonl
 system=$("$here/system-prompt.sh")
-[[ -s $ctx ]] || # resuming: as the model left it, or else every message in the session
-    jq -Rc 'fromjson? | select(.type == "message") | .message' "$session" >"$ctx" 2>/dev/null
+rm -f "$ctx.ok" # the last context a provider took; since: every message after it
 
-# The settings: the provider, and what the request asks of it. They start as
-# the environment says, or as the session last left them; a set changes them,
-# and says the new ones as settings, which the session keeps.
-settings=$(jq -nc --arg p "$provider" --arg m "$model" --arg e "$effort" '{provider:$p, model:$m, effort:$e}')
-last=$(grep '^{"type":"settings"' "$session" 2>/dev/null | tail -n 1)
-[[ $last ]] && new=$(jq -c --argjson s "$settings" '$s + (del(.type)
-    | with_entries(select((.key as $k | $s | has($k)) and (.value | type) == "string")))' <<<"$last" 2>/dev/null) &&
-    settings=$new
-provider=$(jq -r .provider <<<"$settings")
+# Resuming: the file as the model left it, and what came after the last turn
+# started (new: not in the file yet); without the file, every message.
+mapfile -t since < <(jq -Rc 'fromjson? | select(.type == "message") | .message' "$session" 2>/dev/null)
+new=("${since[@]}")
+[[ -e $ctx ]] && mapfile -t new < <(jq -Rnc 'reduce (inputs | fromjson?) as $e ([];
+    if $e.type == "continue" then [] elif $e.type == "message" then . + [$e.message] else . end) | .[]' "$session" 2>/dev/null)
 
-# is_provider NAME: providers/NAME.sh says on its second line that it is one: "# NAME: a provider …".
-is_provider() {
-    [[ $1 =~ ^[A-Za-z0-9_-]+$ && -x $here/providers/$1.sh && $(sed -n 2p "$here/providers/$1.sh") == "# $1: a provider"* ]]
-}
-
-# set_ EVENT: the settings it names change, if they may. A new provider starts
-# with its own defaults, for what the set does not name. A choice its provider
-# lists (not a provider, nor a model: those are checked when used) must be one.
-set_() {
-    local new p key keys value choices
-    new=$(jq -rc --argjson s "$settings" '
-        (del(.type) | with_entries(select((.key as $k | $s | has($k)) and (.value | type) == "string"))
-            | if .provider == "" then .provider = "openai" else . end) as $n # the default provider
-        | if $n == {} then error("nothing to set: the settings are \($s | keys_unsorted | join(", "))") else . end
-        | $s + (if ($n.provider // $s.provider) != $s.provider then {model:"", effort:""} else {} end) + $n
-        | ., ($n | keys_unsorted[] | select(. != "provider" and . != "model"))' <<<"$1" 2>&1) || {
-        put '{type:"error",where:"set",message:$m}' --arg m "${new#jq: error (at *): }"
-        return
-    }
-    { IFS= read -r new; mapfile -t keys; } <<<"$new"
-    p=$(jq -r .provider <<<"$new")
-    is_provider "$p" || { put '{type:"error",where:"set",message:"no provider \($p): /provider lists them"}' --arg p "$p"; return; }
-    for key in "${keys[@]}"; do
-        value=$(jq -r --arg k "$key" '.[$k]' <<<"$new")
-        [[ $value ]] || continue
-        choices=$(bare "$here/providers/$p.sh" --list "$key" </dev/null 2>/dev/null | jq -c '.choices // []' 2>/dev/null)
-        jq -e --arg v "$value" 'length > 0 and (any(.[]; . == $v) | not)' <<<"${choices:-[]}" >/dev/null || continue
-        put '{type:"error",where:"set",message:"\($p) has no \($k) \($v): \($c | join(", "))"}' \
-            --arg p "$p" --arg k "$key" --arg v "$value" --argjson c "$choices"
-        return
-    done
-    settings=$new provider=$p
-    put '{type:"settings"} + $s' --argjson s "$settings"
-}
-
-# Worker: list KEY: the choices for a setting, as options. The providers are
-# the scripts in providers/ that say they are one; the rest, the provider lists (it may
-# ask its server): NAME.sh --list KEY prints {"choices":[…],"default":"…"}.
-list() {
-    local key=$1 out f n
-    if ! jq -e --arg k "$key" 'has($k)' <<<"$settings" >/dev/null; then
-        put '{type:"error",where:"list",message:"no setting \($k): the settings are \($s | keys_unsorted | join(", "))"}' \
-            --arg k "$key" --argjson s "$settings"
-        return
-    fi
-    if [[ $key == provider ]]; then
-        out=$(for f in "$here"/providers/*.sh; do
-            n=${f##*/} && n=${n%.sh} && is_provider "$n" && echo "$n"
-        done | jq -Rnc '{choices:[inputs], default:"openai"}')
-    elif ! out=$(bare "$here/providers/$provider.sh" --list "$key" </dev/null 2>&1) ||
-        ! jq -e '(.choices | type) == "array"' <<<"$out" >/dev/null 2>&1; then
-        put '{type:"error",where:"list",message:"\($p) cannot list \($k)\(if $o == "" then "" else ": " + $o end)"}' \
-            --arg p "$provider" --arg k "$key" --arg o "$out"
-        return
-    fi
-    put '{type:"options", key:$k, provider:$s.provider, current:$s[$k]} + ($o | {choices, default:(.default // "")})' \
-        --arg k "$key" --argjson s "$settings" --argjson o "$out"
-}
-
-# Every tool_use is answered in the message after it. A session that ended
-# while calls ran never answered them: they are answered here, as interrupted.
-answered='
-    def interrupted($ids): [$ids[] | {type:"tool_result", tool_use_id:.,
+# The context, read. Every tool_use is answered in the message after it: one
+# whose session ended while it ran, or whose result was edited away, is
+# answered here, as interrupted.
+context='
+    def message: try fromjson catch error("not JSON")
+        | if type != "object" or (.role | . != "user" and . != "assistant") then error("not a message: its role is user or assistant") else . end
+        | .content |= if type == "string" then [{type:"text", text:.}]
+            elif type == "array" and all(.[]; type == "object" and has("type")) then . else error("its content is not a string, or blocks") end;
+    def context: [inputs | select(test("\\S")) | input_line_number as $n
+        | try message catch error("context.jsonl, line \($n): \(.)")];
+    def interrupted($ids): [$ids[] | {type:"tool_result", tool_use_id:., is_error:false,
         content:[{type:"text", text:"[interrupted: its result is not here]"}]}];
     def answered: reduce .[] as $m ({out:[], open:[]};
         .open as $open
-        | ($m.content | if type == "string" then [{type:"text", text:.}] else . end) as $c
         | if $m.role == "user" then
-              ([$c[] | select(.type == "tool_result") | .tool_use_id]) as $have
-              | .out += [$m | .content = interrupted($open - $have) + $c] | .open = []
+              ([$m.content[] | select(.type == "tool_result") | .tool_use_id]) as $have
+              | .out += [$m | .content = interrupted($open - $have) + .content] | .open = []
           else
               (if $open == [] then . else .out += [{role:"user", content:interrupted($open)}] end)
-              | .out += [$m] | .open = [$c[] | select(.type == "tool_use") | .id]
+              | .out += [$m] | .open = [$m.content[] | select(.type == "tool_use") | .id]
           end)
         | .out + (if .open == [] then [] else [{role:"user", content:interrupted(.open)}] end);'
 
 start_turn() {
-    local from request=$session.d/request.json program=$here/providers/$provider.sh
+    local from why rejected=false request=$session.d/request.json program=$here/providers/$provider.sh
     ((turn++))
     put '{type:"turn_start",run:$r,turn:$t}' --argjson r "$run" --argjson t "$turn"
-    if [[ ! -x $program ]]; then
-        put '{type:"error",where:"provider",message:"no provider: akern/providers/\($p).sh"}' --arg p "$provider"
-        put '{type:"turn_end",run:$r,turn:$t,stop:"error"}' --argjson r "$run" --argjson t "$turn"
-        return
+    [[ -s $ctx && $(tail -c 1 "$ctx") ]] && echo >>"$ctx"
+    ((${#new[@]})) && printf '%s\n' "${new[@]}" >>"$ctx"
+    new=()
+    cp "$ctx" "$ctx.sent"
+    if [[ ! $provider =~ ^[A-Za-z0-9_-]+$ || ! -x $program ]]; then
+        why="no provider: akern/providers/$provider.sh"
+    elif ! why=$(jq -Rnc --arg model "$model" --arg effort "$effort" --arg session "$session" --arg system "$system" \
+        --arg shell "$shell" --slurpfile tools "$here/tools.json" "$context"'{$model, $effort, $session, $system,
+            messages:(context | answered), tools:($tools[0] | map(.description |= sub("AKERN_SHELL"; $shell)))}' \
+        "$ctx.sent" 2>&1 >"$request"); then
+        why=${why#jq: error (at *): } rejected=true
     fi
-    jq -sc --argjson settings "$settings" --arg session "$session" --arg system "$system" \
-        --slurpfile tools "$here/tools.json" "$answered"'($settings | del(.provider)) + {session:$session,
-        system:$system, messages:answered,
-        tools:($tools[0] | map(del(.program))), params:{}}' "$ctx" >"$request"
-    exec {from}< <(bare "$program" <"$request")
+    if [[ $why ]]; then
+        exec {from}< <(jq -nc --arg m "$why" --argjson r $rejected '{type:"error",where:"provider",message:$m,rejected:$r},
+            {type:"result",stop:"error",message:{content:[]}}')
+    else
+        exec {from}< <(bare "$program" <"$request")
+    fi
     pid=$!
     relay <&"$from" >/dev/null & # workers say on fd 3; stdout is the next actor's
     exec {from}<&-
@@ -128,11 +83,11 @@ stop_provider() {
 # Worker: the provider's lines onto the bus, then its result as the turn's
 # assistant message and turn_end. Only a tool_use stop keeps its calls.
 relay() {
-    local line result= error=
+    local line result=
     while IFS= read -r line; do
         case $line in
             '{"type":"result"'*) result=$line ;;
-            '{"type":"error"'*) error=$(jq -r .message <<<"$line"); say "$line" ;;
+            '{"type":"error"'*) say "$line"; [[ $line == *'"rejected":true'* ]] && back "$(jq -r .message <<<"$line")" ;;
             '{'*) say "$line" ;;
         esac
     done
@@ -149,11 +104,28 @@ relay() {
         put '{type:"error",where:"provider",message:"the provider'"'"'s result is not a result"}'
         out="{\"type\":\"turn_end\",\"run\":$run,\"turn\":$turn,\"stop\":\"error\"}"
     }
-    # A failed turn goes back to the last that did not, and the model hears why.
-    # Once: the copy is used up, so a second failure in a row ends the run.
-    [[ $out == *'"stop":"error"'* && -e $ctx.ok ]] && mv "$ctx" "$ctx.failed" && mv "$ctx.ok" "$ctx" &&
-        put '{type:"send",content:$c}' --arg c "[your next turn failed: ${error:-no reason given}. The context is back to before it; what failed is in $ctx.failed]"
     say "$out"
+}
+
+# back WHY: what was sent was rejected: the context goes back, and the model
+# is told; or not, if that changes nothing: then the run ends. A message that
+# came since may be the reason (a huge log, a bad image), so it is made small.
+back() {
+    {
+        cat "$ctx.ok" 2>/dev/null
+        printf '%s\n' "${since[@]}" | jq -c --arg d "$session.d/calls/" --arg r "$ctx.rejected" '
+            def short($whole): if .type == "image" then {type:"text", text:"[an image, left out: it is in \($whole)]"}
+                elif .type == "text" and (.text | length) > 2000
+                then .text = "\(.text[:1000])\n[cut: \(.text | length) characters, all of them in \($whole)]" else . end;
+            .content |= map(if .type == "tool_result"
+                then ($d + (.tool_use_id | gsub("[^A-Za-z0-9_-]"; "_")) + ".out") as $whole | .content |= map(short($whole))
+                else short($r) end)'
+    } >"$ctx.back"
+    cmp -s "$ctx.back" "$ctx.sent" && return
+    mv "$ctx" "$ctx.rejected"
+    mv "$ctx.back" "$ctx"
+    put '{type:"reverted",message:"your context was rejected: \($why). It is back to the last that was not, with what came since, long texts cut and images left out. What was rejected is in \($r)"}' \
+        --arg why "$1" --arg r "$ctx.rejected"
 }
 
 while IFS= read -r line; do
@@ -161,12 +133,14 @@ while IFS= read -r line; do
     case $line in
         '{"type":"run_start"'*)
             [[ $line =~ \"run\":([0-9]+) ]] && run=${BASH_REMATCH[1]} turn=0 ;;
-        '{"type":"message"'*) jq -c .message <<<"$line" >>"$ctx" ;;
+        '{"type":"message"'*) message=$(jq -c .message <<<"$line") && new+=("$message") since+=("$message") ;;
         '{"type":"continue"'*) start_turn ;;
         '{"type":"preempt"'*) stop_provider ;;
-        '{"type":"set"'*) set_ "$line" ;;
-        '{"type":"list"'*) list "$(jq -r '.key // "" | tostring' <<<"$line")" >/dev/null & ;;
-        '{"type":"turn_end"'*) pid=; [[ $line == *'"stop":"error"'* ]] || cp "$ctx" "$ctx.ok" ;;
+        '{"type":"reverted"'*) mapfile -t -s "$(cat "$ctx.ok" 2>/dev/null | wc -l)" since <"$ctx" ;;
+        '{"type":"turn_end"'*)
+            pid=
+            [[ $line == *'"stop":"error"'* || $line == *'"stop":"aborted"'* ]] ||
+                { mv "$ctx.sent" "$ctx.ok" && since=("${new[@]}"); } ;; # the provider took it
         '{"type":"exit"'*) stop_provider; exit ;;
     esac
 done

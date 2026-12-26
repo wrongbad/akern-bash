@@ -1,0 +1,3 @@
+[submodule "tests/akern-tests"]
+	path = tests/akern-tests
+	url = https://github.com/wrongbad/akern-tests

@@ -13,7 +13,7 @@
 
 open= busy= abort= stop= eof= settled=1 # busy: the model is talking
 queue=() news=() calls=() # what was sent; jobs' results; the turn's calls, in order
-declare -A pending=() results=() jobs=()
+declare -A pending=() results=() jobs=() pids=() # pids: the process group of each call that was started
 used=0 # the context's tokens, after the last turn
 run=$(grep -c '^{"type":"run_start"' "$session" 2>/dev/null)
 
@@ -26,6 +26,7 @@ deliver() {
     [[ $busy ]] && return # everything waits for the model's turn_end
     if ((${#pending[@]})); then
         ((${#queue[@]} + ${#news[@]})) && [[ ! $abort ]] || return # wait for the calls
+        for id in "${!pending[@]}"; do [[ ${pids[$id]-} ]] || return; done # its tool_start is on its way
         for id in "${!pending[@]}"; do # a message never waits for a call:
             jobs[$id]=1                # the calls still running go on as jobs
             put '{type:"job",call:$id}' --arg id "$id"
@@ -34,8 +35,8 @@ deliver() {
     fi
     local content=() source=results
     for id in "${calls[@]}"; do # the answers first, in call order; a job's says where its output goes
-        [[ ${results[$id]-} ]] || results[$id]=$(jq -nc --arg id "$id" --arg c "$(calls "$id")" '{type:"tool_result",
-            tool_use_id:$id, content:[{type:"text", text:"[a job now: its result comes later, in a message of its own. Its output: \($c).out. To stop it: killtree $(<\($c).pid)]"}]}')
+        [[ ${results[$id]-} ]] || results[$id]=$(jq -nc --arg id "$id" --arg c "$(calls "$id")" --arg pid "${pids[$id]}" '{type:"tool_result",
+            tool_use_id:$id, content:[{type:"text", text:"[a job now: its result comes later, in a message of its own. Its output: \($c).out. Its process group is \($pid); to stop it: kill -- -\($pid)]"}]}')
         content+=("${results[$id]}")
     done
     ((used && ${#content[@]})) && # the last answer ends with how full the context is
@@ -102,8 +103,12 @@ while IFS= read -r line; do
             if [[ ${pending[$id]-} ]]; then
                 unset 'pending[$id]'; results[$id]=$(jq -c .block <<<"$line")
             elif [[ ${jobs[$id]-} ]]; then # its call was answered: its result is news, and wakes the model
-                unset 'jobs[$id]'; news+=("$(jq -c '{type:"text", text:"[the job \(.call) has ended] \(.block.content[0].text)"}' <<<"$line")")
+                unset 'jobs[$id]'
+                news+=("$(jq -r '[{type:"text", text:"[the job \(.call) has ended] \(.block.content[0].text)"},
+                    (.block.content[] | select(.type == "image"))] | map(tojson) | join(",")' <<<"$line")")
             fi ;;
+        '{"type":"tool_start"'*) [[ $line =~ $CALL,'"pid":'([0-9]+) ]] && pids[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]} ;;
+        '{"type":"reverted"'*) news+=("$(jq -c '{type:"text", text:"[\(.message)]"}' <<<"$line")") ;;
         '{"type":"eof"'*) eof=1 ;;
         '{"type":"exit"'*) exit ;;
         *) continue ;;

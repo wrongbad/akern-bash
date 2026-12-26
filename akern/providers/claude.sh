@@ -2,9 +2,7 @@
 # claude: a provider that asks Claude Code, through the claude CLI on PATH,
 # on the user's Claude subscription. It never touches Claude Code's credentials.
 #   AKERN_PROVIDER=claude akern/akern.sh     AKERN_MODEL: fable, opus, sonnet, haiku, or an id
-# Without AKERN_MODEL, claude picks. The request's effort (else params.effort)
-# is --effort, and params.max_tokens CLAUDE_CODE_MAX_OUTPUT_TOKENS.
-#   akern/providers/claude.sh --list model|effort     the choices: claude's aliases; its efforts
+# Without AKERN_MODEL, claude picks. AKERN_EFFORT is its --effort.
 #
 # One claude (claude -p, stream-json) per session, kept between turns: Claude
 # Code continues a conversation's prompt cache only from its own previous
@@ -20,7 +18,7 @@
 # claude waits; the next turn's tool results answer them.
 #
 # Its files are in S.d/claude: state.json (what claude holds), and for each
-# claude a directory: its stdin (a fifo), stdout (out), stderr (err), pid, the
+# claude a directory: its stdin (a fifo), stdout (out), stderr (err), pid, the kernel it is for, the
 # lines of out read so far (lines), and the calls it asked for that wait for
 # their results (held). claude ends with the kernel: a watcher checks once a
 # second that the provider's parent, the model actor, is still there.
@@ -28,21 +26,14 @@
 # On SIGTERM it stops claude, and gives back what it has said so far.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-if [[ ${1-} == --list ]]; then # {"choices":[…],"default":"…"}: "" is claude's choice
-    case ${2-} in
-        model) jq -nc '{choices:["fable", "opus", "sonnet", "haiku"], default:""}' ;;
-        effort) jq -nc '{choices:["low", "medium", "high", "xhigh", "max"], default:""}' ;;
-        *) echo "nothing to list for ${2-}" >&2; exit 1 ;;
-    esac
-    exit
-fi
 prefix=mcp__akern__
 stopped= tail_pid=
 trap 'stopped=1; [[ $tail_pid ]] && kill "$tail_pid" 2>/dev/null' TERM
 IFS= read -r request
 
-fail() { # MESSAGE: says it, and the result of a failed turn
-    jq -nc --arg m "claude: $1" '{type:"error", where:"provider", message:$m},
+fail() { # MESSAGE: says it, and the result of a failed turn. "API Error: 400 …" says its status
+    jq -nc -L "$here" --arg m "claude: $1" 'include "error";
+        (failed($m; $m | capture("API Error: (?<n>[0-9]+)").n // null) | .rejected |= (. or ($m | contains("too long")))),
         {type:"result", stop:"error", message:{role:"assistant", content:[]}}'
     exit 0
 }
@@ -54,10 +45,11 @@ mkdir -p "$D" || fail "cannot make $D"
 req=$D/request.json
 printf '%s\n' "$request" >"$req"
 
-# The claude now running, if any: its directory, from the last turn.
+# The claude now running, if any: its directory, from the last turn. One that an
+# earlier kernel started is ending with it.
 cdir=$(cat "$D/current" 2>/dev/null)
 alive=false
-[[ $cdir && -s $cdir/pid ]] && kill -0 "$(<"$cdir/pid")" 2>/dev/null && alive=true
+[[ $cdir && -s $cdir/pid && $(cat "$cdir/kernel" 2>/dev/null) == "$PPID" ]] && kill -0 "$(<"$cdir/pid")" 2>/dev/null && alive=true
 
 stop_claude() {
     [[ $cdir ]] || return 0
@@ -85,11 +77,14 @@ jq -n -L "$here" --arg p "$prefix" --argjson alive "$alive" --slurpfile req "$re
                 | if $i < $last then . + [""] else . end
               else .[-1] += ({type:"assistant", message:$m} | tojson) + "\n" end)
         | map(select(. != ""));
+    # thinking holds only where it was thought, and claude may put things a little differently
+    def thoughtless: map(.content |= if type == "array" then map(select(.type != "thinking" and .type != "redacted_thinking")) else . end
+        | select(.content != []));
     def carried: .content | if type == "string" then true
         else all(.type == "text" or (.type == "image" and .source.type == "base64")) end;
     $req[0] as $q | ($st[0] // {}) as $s
     | {model:($q.model // ""), system:($q.system // ""), tools:($q.tools // []),
-       effort:(if ($q.effort // "") != "" then $q.effort else $q.params.effort // null end), max_tokens:($q.params.max_tokens // null)} as $setup
+       effort:($q.effort // "")} as $setup
     | ($q.messages | api_messages($p)) as $r
     | ($s.fed // [] | length) as $n
     | (if $alive and $s.setup == $setup and ($r | length) > $n and $r[:$n] == $s.fed then $r[$n:] else null end) as $tail
@@ -104,15 +99,15 @@ jq -n -L "$here" --arg p "$prefix" --argjson alive "$alive" --slurpfile req "$re
       elif $tail and $s.phase == "ending"
          and ($tail[0].content | if type == "array" then .[0].type != "tool_result" else true end)
       then {mode:"feed", answers:[], chunks:($tail | chunks), settle:1}
-      else {mode:"start", answers:[], chunks:($r | chunks), settle:0} end
+      else {mode:"start", answers:[], chunks:($r | thoughtless | chunks), settle:0} end
     | . + {setup:$setup, last:($r[-1].role // ""),
            mcp:[$setup.tools[] | {name, description, inputSchema:.input_schema}],
            allowed:([$setup.tools[].name | $p + .] | join(","))}' >"$D/plan.json" 2>"$D/plan.err" ||
     fail "$(sed 's/^jq: error (at [^)]*): //' "$D/plan.err")"
 {
     IFS= read -rd '' mode; IFS= read -rd '' settle; IFS= read -rd '' last; IFS= read -rd '' model
-    IFS= read -rd '' system; IFS= read -rd '' effort; IFS= read -rd '' max_tokens; IFS= read -rd '' allowed
-} < <(jq -j '[.mode, .settle, .last, .setup.model, .setup.system, .setup.effort, .setup.max_tokens, .allowed]
+    IFS= read -rd '' system; IFS= read -rd '' effort; IFS= read -rd '' allowed
+} < <(jq -j '[.mode, .settle, .last, .setup.model, .setup.system, .setup.effort, .allowed]
     | map((. // "" | tostring) + "\u0000") | add' "$D/plan.json")
 mapfile -d '' chunks < <(jq -j '.chunks[] | . + "\u0000"' "$D/plan.json")
 [[ $last == user ]] || fail "the conversation does not end with a user message"
@@ -131,7 +126,7 @@ start_claude() {
     [[ $effort ]] && args+=(--effort "$effort")
     cdir=$D/claude.$$
     rm -rf -- "$cdir" && mkdir -p "$cdir" && mkfifo "$cdir/in" && : >"$cdir/out" && echo 0 >"$cdir/lines" &&
-        : >"$cdir/held" || fail "cannot make $cdir"
+        : >"$cdir/held" && echo "$kernel" >"$cdir/kernel" || fail "cannot make $cdir"
     (
         # a surrounding Claude Code session's variables are not this claude's
         for v in $(compgen -e); do
@@ -142,8 +137,7 @@ start_claude() {
         done
         export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
             CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 DISABLE_COMPACT=1 \
-            MCP_TOOL_TIMEOUT=2147483647 MAX_MCP_OUTPUT_TOKENS=1000000000 # a call waits for akern, which bounds its output
-        [[ $max_tokens ]] && export CLAUDE_CODE_MAX_OUTPUT_TOKENS=$max_tokens
+            MCP_TOOL_TIMEOUT=2147483647 MAX_MCP_OUTPUT_TOKENS=1000000000 # a call waits for akern
         claude "${args[@]}" <>"$cdir/in" >>"$cdir/out" 2>>"$cdir/err" &
         c=$!
         echo "$c" >"$cdir/pid"

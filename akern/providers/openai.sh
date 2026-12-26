@@ -4,27 +4,12 @@
 #   AKERN_PROVIDER=openai AKERN_MODEL=gpt-5 akern/akern.sh     needs OPENAI_API_KEY for api.openai.com
 # The model is AKERN_MODEL, else OPENAI_MODEL; the request's effort is its
 # reasoning_effort.
-#   akern/providers/openai.sh --list model|effort     the choices: the server's models; the efforts
 # A failed connection, a 429, a 5xx, an overloaded server or an error about
 # in-flight requests is tried again, before the stream says anything (post.sh).
 # On SIGTERM it stops the request and gives back what it has said so far.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 base=${OPENAI_BASE_URL:-https://api.openai.com/v1}
-
-if [[ ${1-} == --list ]]; then # {"choices":[…],"default":"…"}, or why not on stderr
-    case ${2-} in
-        model)
-            [[ $base == https://api.openai.com/* && ! ${OPENAI_API_KEY-} ]] && { echo "OPENAI_API_KEY is not set" >&2; exit 1; }
-            out=$(curl -sS --max-time 30 "$base/models" -H @<(printf 'Authorization: Bearer %s\n' "${OPENAI_API_KEY-}") 2>&1) ||
-                { echo "$out" >&2; exit 1; }
-            jq -ce --arg d "${OPENAI_MODEL-}" '{choices:([.data[].id] | sort), default:$d}' <<<"$out" 2>/dev/null ||
-                { { jq -r '.error.message? // .error // "not a list of models" | tostring' <<<"$out" 2>/dev/null || echo "$out"; } >&2; exit 1; } ;;
-        effort) jq -nc '{choices:["none", "minimal", "low", "medium", "high", "xhigh"], default:""}' ;;
-        *) echo "nothing to list for ${2-}" >&2; exit 1 ;;
-    esac
-    exit
-fi
 
 stopped= child=
 trap 'stopped=1; [[ $child ]] && kill "$child" 2>/dev/null' TERM
@@ -62,8 +47,7 @@ body=$(jq -c --arg fallback "${OPENAI_MODEL-}" '
                    elif $text != "" then {role:"user", content:$text} else empty end
              end])}
     + if .tools then {tools:[.tools[] | {type:"function", function:{name, description, parameters:.input_schema}}]} else {} end
-    + if (.effort // "") != "" then {reasoning_effort:.effort} else {} end
-    + .params' <<<"$request" 2>&1) || fail "${body#jq: error (at *): }"
+    + if (.effort // "") != "" then {reasoning_effort:.effort} else {} end' <<<"$request" 2>&1) || fail "${body#jq: error (at *): }"
 [[ $stopped ]] && { jq -nc '{type:"result", stop:"aborted", message:{role:"assistant", content:[]}}'; exit 0; }
 
 # The stream, as it comes: thinking when reasoning starts (a delta's
@@ -82,12 +66,12 @@ while IFS= read -r line; do
 done < <(jq -nRc --unbuffered <&"$sse" '
     def stop: {stop:"end_turn", tool_calls:"tool_use", function_call:"tool_use",
                length:"max_tokens", content_filter:"refusal"}[.] // .;
-    foreach ((inputs | rtrimstr("\r")), null) as $l ({text:"", calls:[], stop:null, usage:null, err:"", thinking:false};
+    foreach ((inputs | rtrimstr("\r")), null) as $l ({text:"", calls:[], stop:null, usage:null, err:"", code:null, status:0, thinking:false};
         .emit = []
         | if $l == null then
             ([.calls[] | select(. != null)] | length > 0) as $calls # some servers say "stop" with calls
             | .emit = [{type:"result", stop:(if .stop == "end_turn" and $calls then "tool_use" else .stop end),
-                error:((.err | fromjson? | .error | if type == "object" then .message else . end) // (.err | rtrimstr("\n"))),
+                code:(.code // .status), error:((.err | fromjson? | .error | if type == "object" then .message else . end) // (.err | rtrimstr("\n"))),
                 message:{role:"assistant", content:(
                     [if .text != "" then {type:"text", text:.text} else empty end]
                     + [.calls[] | select(. != null) | {type:"tool_use", id, name,
@@ -97,7 +81,7 @@ done < <(jq -nRc --unbuffered <&"$sse" '
                     cache_write:0})}]
           elif $l | test("^data: ?\\{") then
             (($l | sub("^data: ?"; "") | fromjson?) // {}) as $c
-            | if $c.error then .err += ($c.error | if type == "object" then .message // tojson else tostring end)
+            | if $c.error then .code = ($c.error | objects | .code // .type) | .err += ($c.error | if type == "object" then .message // tojson else tostring end)
               else
                 ($c.choices[0]? // {}) as $ch
                 | ($ch.delta.content // "") as $t
@@ -114,15 +98,16 @@ done < <(jq -nRc --unbuffered <&"$sse" '
                 | if $c.usage then .usage = $c.usage else . end
               end
           elif $l | startswith("x-status: ") then # from post.sh: an error with no body says it
-            if .err == "" and ($l[10:] | tonumber? // 0) >= 400 then .err = "HTTP \($l[10:])" else . end
+            .status = ($l[10:] | tonumber? // 0)
+            | if .err == "" and ($l[10:] | tonumber? // 0) >= 400 then .err = "HTTP \($l[10:])" else . end
           elif $l == "" or ($l | test("^(:|data:|event:|id:|retry:)")) then .
           else .err += $l + "\n" end; # not the stream: an error body, or curl
         .emit[])')
 
 # A stream that ended without a stop was stopped, or failed.
 [[ $result ]] || result='{"type":"result","message":{"role":"assistant","content":[]}}'
-jq -c --arg stopped "$stopped" '
+jq -c -L "$here" --arg stopped "$stopped" 'include "error";
     (.stop // if $stopped != "" then "aborted" else "error" end) as $stop
-    | if $stop == "error" then {type:"error", where:"provider", message:("openai: "
-        + if (.error // "") != "" then .error else "the stream ended without a reply" end)} else empty end,
-      (del(.error) | .stop = $stop)' <<<"$result"
+    | if $stop == "error" then failed("openai: "
+        + if (.error // "") != "" then .error else "the stream ended without a reply" end; .code) else empty end,
+      (del(.error, .code) | .stop = $stop)' <<<"$result"
