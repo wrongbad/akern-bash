@@ -1,9 +1,9 @@
 # anthropic.jq: the Anthropic Messages format, for anthropic.sh and claude.sh
-# (jq -L badbot/providers 'include "anthropic"; …'). A request's messages in the API's
+# (jq -L akern-bash/providers 'include "anthropic"; …'). A request's messages in the API's
 # terms, and a reply read from the API's stream events.
 
 # The request's messages as the API takes them: a tool_result without the facts
-# badbot keeps beside it (name, status, ran), a tool_use's input always an
+# akern-bash keeps beside it (name, status, ran), a tool_use's input always an
 # object, its name after $prefix (claude's MCP names), and no x- blocks or
 # fields.
 def api_messages($prefix):
@@ -45,7 +45,7 @@ def step($e):
     elif $e.type == "error" then .error = $e.error
     else . end;
 
-# The reply's stop, in badbot's terms.
+# The reply's stop, in akern-bash's terms.
 def stop_name:
   if .stop == "tool_use" or .stop == "max_tokens" or .stop == "refusal" then .stop
   elif .stop == "model_context_window_exceeded" then "max_tokens"

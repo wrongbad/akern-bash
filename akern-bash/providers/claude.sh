@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # claude: a provider that asks Claude Code, through the claude CLI on PATH,
 # on the user's Claude subscription. It never touches Claude Code's credentials.
-#   BADBOT_PROVIDER=claude badbot/badbot.sh     BADBOT_MODEL: fable, opus, sonnet, haiku, or an id
-# Without BADBOT_MODEL, claude picks. The request's effort (else params.effort)
+#   AKERN_PROVIDER=claude akern-bash/akern-bash.sh     AKERN_MODEL: fable, opus, sonnet, haiku, or an id
+# Without AKERN_MODEL, claude picks. The request's effort (else params.effort)
 # is --effort, and params.max_tokens CLAUDE_CODE_MAX_OUTPUT_TOKENS.
-#   badbot/providers/claude.sh --list model|effort     the choices: claude's aliases; its efforts
+#   akern-bash/providers/claude.sh --list model|effort     the choices: claude's aliases; its efforts
 #
 # One claude (claude -p, stream-json) per session, kept between turns: Claude
 # Code continues a conversation's prompt cache only from its own previous
@@ -14,8 +14,8 @@
 # claude starts and is given the history.
 #
 # Claude Code's own tools, settings, CLAUDE.md, memory, skills and other MCP
-# servers are off. badbot's tools are an MCP server this script hosts over
-# claude's stdin and stdout, named badbot: the model calls mcp__badbot__shell.
+# servers are off. akern-bash's tools are an MCP server this script hosts over
+# claude's stdin and stdout, named akern: the model calls mcp__akern__shell.
 # When it calls, the turn ends with the calls (their prefix stripped), and
 # claude waits; the next turn's tool results answer them.
 #
@@ -36,7 +36,7 @@ if [[ ${1-} == --list ]]; then # {"choices":[…],"default":"…"}: "" is claude
     esac
     exit
 fi
-prefix=mcp__badbot__
+prefix=mcp__akern__
 stopped= tail_pid=
 trap 'stopped=1; [[ $tail_pid ]] && kill "$tail_pid" 2>/dev/null' TERM
 IFS= read -r request
@@ -124,7 +124,7 @@ start_claude() {
     local args=(-p --input-format stream-json --output-format stream-json --verbose
         --include-partial-messages --no-session-persistence --tools "" --strict-mcp-config
         --setting-sources "" --disable-slash-commands --permission-mode dontAsk
-        --mcp-config '{"mcpServers":{"badbot":{"type":"sdk","name":"badbot"}}}'
+        --mcp-config '{"mcpServers":{"akern":{"type":"sdk","name":"akern"}}}'
         --system-prompt "$system") kernel=$PPID
     [[ $allowed ]] && args+=(--allowedTools "$allowed")
     [[ $model ]] && args+=(--model "$model")
@@ -142,7 +142,7 @@ start_claude() {
         done
         export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
             CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 DISABLE_COMPACT=1 \
-            MCP_TOOL_TIMEOUT=2147483647 MAX_MCP_OUTPUT_TOKENS=1000000000 # a call waits for badbot, which bounds its output
+            MCP_TOOL_TIMEOUT=2147483647 MAX_MCP_OUTPUT_TOKENS=1000000000 # a call waits for akern-bash, which bounds its output
         [[ $max_tokens ]] && export CLAUDE_CODE_MAX_OUTPUT_TOKENS=$max_tokens
         claude "${args[@]}" <>"$cdir/in" >>"$cdir/out" 2>>"$cdir/err" &
         c=$!
@@ -165,7 +165,7 @@ if [[ $mode == start ]]; then
 fi
 exec {w}<>"$cdir/in" || fail "cannot open claude's stdin"
 [[ $mode == start ]] &&
-    printf '%s\n' '{"type":"control_request","request_id":"badbot-init","request":{"subtype":"initialize","sdkMcpServers":["badbot"]}}' >&"$w"
+    printf '%s\n' '{"type":"control_request","request_id":"akern-init","request":{"subtype":"initialize","sdkMcpServers":["akern"]}}' >&"$w"
 
 # What claude says, from where the last turn stopped reading, after the calls
 # held from it, one line out for each line in (E at the end):
@@ -191,7 +191,7 @@ exec {r}< <(exec jq -nRr --unbuffered -L "$here" --slurpfile plan "$D/plan.json"
           | if $m.type == "control_request" and $m.request.subtype == "mcp_message" then
               $m.request.message as $msg
               | .out = if $msg.method == "initialize" then "W " + (reply($m; {protocolVersion:$msg.params.protocolVersion,
-                    capabilities:{tools:{}}, serverInfo:{name:"badbot", version:"1"}}) | tojson)
+                    capabilities:{tools:{}}, serverInfo:{name:"akern", version:"1"}}) | tojson)
                 elif $msg.method == "tools/list" then "W " + (reply($m; {tools:$plan.mcp}) | tojson)
                 elif $msg.method == "tools/call" then
                   [$plan.answers[] | select(.tool_use_id == $msg.params._meta["claudecode/toolUseId"])][0] as $a
@@ -201,7 +201,7 @@ exec {r}< <(exec jq -nRr --unbuffered -L "$here" --slurpfile plan "$D/plan.json"
                     response:{mcp_response:{jsonrpc:"2.0", id:$msg.id, error:{code:-32601, message:"Method not found"}}}}} | tojson) end
             elif $m.type == "control_request" then
               .out = "W " + ({type:"control_response", response:{subtype:"error", request_id:$m.request_id,
-                  error:"badbot answers MCP messages only"}} | tojson)
+                  error:"akern-bash answers MCP messages only"}} | tojson)
             elif $m.type == "stream_event" and $m.parent_tool_use_id == null then
               step($m.event)
               | if .done then .out = "S " + (del(.out, .emit) | tojson)

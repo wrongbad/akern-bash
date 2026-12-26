@@ -1,17 +1,17 @@
 ---
 name: subagent
-description: Sub-agents: running another badbot (or claude, codex, pi…) as a job — starting one, watching it, steering it, stopping it, continuing it. Read it before handing a task to another agent.
+description: Sub-agents: running another akern-bash (or claude, codex, pi…) as a job — starting one, watching it, steering it, stopping it, continuing it. Read it before handing a task to another agent.
 ---
 
 # Sub-agents
 
 A sub-agent is just another agent, run with `shell` like any program, usually
 as a job. It starts with none of your context, works on its own, and its
-result arrives as a message when it exits. Mostly that's another badbot:
-`BADBOT` below is `badbot.sh`, two directories above this file.
+result arrives as a message when it exits. Mostly that's another akern-bash:
+`AKERN` below is `akern-bash.sh`, two directories above this file.
 
 ```
-echo "TASK" | BADBOT [SESSION]
+echo "TASK" | AKERN [SESSION]
 ```
 
 - `TASK`: the task. Each line of its stdin is a message of its own, so keep it
@@ -19,11 +19,11 @@ echo "TASK" | BADBOT [SESSION]
 - `SESSION`: its conversation, one JSON event per line, continued if it
   exists and created if not. Leave it out for a fresh one in `$TMPDIR`; either
   way, its output starts with `session PATH`.
-- `BADBOT_PROVIDER`, `BADBOT_MODEL`, `BADBOT_EFFORT` in the environment pick
+- `AKERN_PROVIDER`, `AKERN_MODEL`, `AKERN_EFFORT` in the environment pick
   another provider, model or effort; otherwise it uses yours, as `/provider`,
   `/model` and `/effort` last set them.
 
-It works in your directory (`cd DIR && echo … | BADBOT` for another), with
+It works in your directory (`cd DIR && echo … | AKERN` for another), with
 your environment, and runs commands like you do. Like you, it stops and asks
 before anything hard to undo, so its result may end in a question. It exits
 once its stdin has ended and it has nothing left to do, its own jobs
@@ -40,14 +40,14 @@ Give it `"wait": 0` so you can keep working; the job's note tells you its
 output file and how to stop it.
 
 ```json
-{"command": "echo 'Run the test suite, fix what fails, and end with a short list of what you changed and why.' | BADBOT", "wait": 0}
+{"command": "echo 'Run the test suite, fix what fails, and end with a short list of what you changed and why.' | AKERN", "wait": 0}
 ```
 
 For a task over several lines, or full of quotes, write it to a file and send
 it as one message:
 
 ```json
-{"command": "jq -Rsc '{type:\"send\", content:.}' task.md | BADBOT", "wait": 0}
+{"command": "jq -Rsc '{type:\"send\", content:.}' task.md | AKERN", "wait": 0}
 ```
 
 Several at once is fine: one call each, each with its own session.
@@ -85,7 +85,7 @@ To send it something new, run it again on the same session once the last run
 has ended. It picks up where it left off, with everything it knew.
 
 ```json
-{"command": "echo 'Yes, delete build/. Carry on.' | BADBOT SESSION", "wait": 0}
+{"command": "echo 'Yes, delete build/. Carry on.' | AKERN SESSION", "wait": 0}
 ```
 
 To change course mid-task, stop it, wait for its result, then carry on with

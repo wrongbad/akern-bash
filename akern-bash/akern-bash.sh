@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# badbot.sh: an agent kernel in bash. README.md tells the story of how it is built.
+# akern-bash.sh: an agent kernel in bash. README.md tells the story of how it is built.
 #
 # The kernel is one pipeline. Every event goes through every actor, in order,
 # and ends in the session file, and on stdout as a person reads it (show.sh).
@@ -8,19 +8,19 @@
 # object whose first key is "type"; they travel one per line, so a glob on the
 # start of a line routes them. Events: docs/events.md.
 #
-#   badbot.sh [SESSION [VIEW]]   resumes SESSION if it exists; starts a new one if none
+#   akern-bash.sh [SESSION [VIEW]]   resumes SESSION if it exists; starts a new one if none
 #   VIEW.jq is how stdout reads, show.jq if none; acp.sh asks for acp.jq
 # Exits 1 if its last run ended in an error (the provider failed), so a parent
 # can tell a sub-agent that gave up from one that is done.
 # The environment says the rest:
-#   BADBOT_PROVIDER  NAME runs providers/NAME.sh; openai if unset (echo: no key needed)
-#   BADBOT_MODEL     the model the provider asks for
-#   BADBOT_EFFORT    how hard the model thinks: low, medium, high…; the provider's default if unset
+#   AKERN_PROVIDER  NAME runs providers/NAME.sh; openai if unset (echo: no key needed)
+#   AKERN_MODEL     the model the provider asks for
+#   AKERN_EFFORT    how hard the model thinks: low, medium, high…; the provider's default if unset
 # A session keeps what /provider, /model and /effort chose, over these.
 
 exec 3>&- 4>&-             # close inherited fds 3 and 4 to free them
-export BADBOT_SESSION=${1:-$(mktemp "${TMPDIR:-/tmp}/badbot-session-XXXXXX")}
-mkdir -p "$BADBOT_SESSION.d" && exec 3>"$BADBOT_SESSION.d/bus" # the bus: fd 3, empty, in every actor
+export AKERN_SESSION=${1:-$(mktemp "${TMPDIR:-/tmp}/akern-session-XXXXXX")}
+mkdir -p "$AKERN_SESSION.d" && exec 3>"$AKERN_SESSION.d/bus" # the bus: fd 3, empty, in every actor
 . "$(dirname "$(readlink -f "$0")")/lib.sh" # and with it, the bus's lock: fd 4 (-f: on PATH, $0 is a symlink)
 
 start=0 # where this kernel's events begin

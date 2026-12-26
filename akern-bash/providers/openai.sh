@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # openai: a provider for OpenAI's Chat Completions API, or any server that
 # speaks it (OPENAI_BASE_URL: Ollama, vLLM, OpenRouter, …). Streams the reply.
-#   BADBOT_PROVIDER=openai BADBOT_MODEL=gpt-5 badbot/badbot.sh     needs OPENAI_API_KEY for api.openai.com
-# The model is BADBOT_MODEL, else OPENAI_MODEL; the request's effort is its
+#   AKERN_PROVIDER=openai AKERN_MODEL=gpt-5 akern-bash/akern-bash.sh     needs OPENAI_API_KEY for api.openai.com
+# The model is AKERN_MODEL, else OPENAI_MODEL; the request's effort is its
 # reasoning_effort.
-#   badbot/providers/openai.sh --list model|effort     the choices: the server's models; the efforts
+#   akern-bash/providers/openai.sh --list model|effort     the choices: the server's models; the efforts
 # A failed connection, a 429, a 5xx, an overloaded server or an error about
 # in-flight requests is tried again, before the stream says anything (post.sh).
 # On SIGTERM it stops the request and gives back what it has said so far.
@@ -45,7 +45,7 @@ body=$(jq -c --arg fallback "${OPENAI_MODEL-}" '
     def images: [.[] | select(.type == "image" and .source.type == "base64")
         | {type:"image_url", image_url:{url:"data:\(.source.media_type);base64,\(.source.data)"}}];
     .model = if .model != "" then .model else $fallback end
-    | if .model == "" then error("no model: set BADBOT_MODEL or OPENAI_MODEL") else . end
+    | if .model == "" then error("no model: set AKERN_MODEL or OPENAI_MODEL") else . end
     | {model, stream:true, stream_options:{include_usage:true},
        messages:([.system // empty | {role:"system", content:.}] + [.messages[] | .content as $c
            | if .role == "assistant" then

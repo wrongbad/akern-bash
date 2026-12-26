@@ -1,4 +1,4 @@
-# show.jq: the event stream as a person reads it: badbot.sh's stdout, by show.sh.
+# show.jq: the event stream as a person reads it: akern-bash.sh's stdout, by show.sh.
 # The raw events are in the session file. Run with -nR and $tty (true: color).
 # It remembers whether a person types at a terminal (hello says), each call's
 # command, to name it again when its result comes, whether a run is open, and

@@ -3,7 +3,7 @@
 
 Logs to $FAKE_CLAUDE_LOG, one JSON line per record: {"start": argv, "env": ...} when it starts,
 {"in": line} for each stdin line, {"mcp": [request, response]} for each MCP exchange it starts.
-At start it asks the SDK-hosted badbot server for its tool list, as claude does. It acknowledges
+At start it asks the SDK-hosted akern server for its tool list, as claude does. It acknowledges
 each user line sent with shouldQuery false with a result line, as claude does. A user line
 that comes while calls wait for their results, it takes in with them, as claude does.
 
@@ -38,7 +38,7 @@ def mcp(message, kind):
     rid = f"fake-{requests_sent}"
     pending[rid] = (kind, message)
     out({"type": "control_request", "request_id": rid,
-         "request": {"subtype": "mcp_message", "server_name": "badbot", "message": message}})
+         "request": {"subtype": "mcp_message", "server_name": "akern", "message": message}})
 
 
 def next_reply():

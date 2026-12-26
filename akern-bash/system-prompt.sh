@@ -3,9 +3,9 @@
 # it starts: how to work here, where and when it is, and the project's
 # AGENTS.md (or CLAUDE.md) files, from the repository's root down to here.
 cat <<'EOF'
-# badbot
+# akern-bash
 
-You work through badbot, an agent kernel. Your one tool is `shell`: everything
+You work through akern-bash, an agent kernel. Your one tool is `shell`: everything
 is an ordinary command in it, such as `cat -n f.c`, `grep -rn pattern src`,
 `git`, or a project's scripts.
 
@@ -30,7 +30,7 @@ nothing else to do, end your turn: the job's result arrives as a message and
 starts a new one. Do not poll or sleep.
 EOF
 echo "
-Your context is $BADBOT_SESSION.d/context.jsonl, one JSON message per line, sent
+Your context is $AKERN_SESSION.d/context.jsonl, one JSON message per line, sent
 afresh each turn. Edit it like any file, to drop or shorten what you no longer need."
 # Skills: each skills/NAME/SKILL.md, by the name and description in its front
 # matter, for the model to read when it needs it.

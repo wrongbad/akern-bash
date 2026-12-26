@@ -4,31 +4,31 @@
 # on to stdout, unchanged; what it has to say, it writes to fd 3, the bus,
 # which input.sh, at the head of the pipeline, follows, so every actor sees it
 # in its turn. Fd 4 is the bus's lock. In a kernel, both are inherited, and
-# the environment says the rest (BADBOT_SESSION set means: in a kernel):
-#   BADBOT_SESSION  the session file    BADBOT_PROVIDER  NAME: providers/NAME.sh
-#                                      BADBOT_MODEL     the model it asks for
-#                                      BADBOT_EFFORT    how hard it thinks
+# the environment says the rest (AKERN_SESSION set means: in a kernel):
+#   AKERN_SESSION  the session file    AKERN_PROVIDER  NAME: providers/NAME.sh
+#                                      AKERN_MODEL     the model it asks for
+#                                      AKERN_EFFORT    how hard it thinks
 # Run alone, an actor needs none of them: fd 3 is stdout, with a lock of its
 # own, and the session is a scratch one, removed at exit.
 
-((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404)) || { echo "badbot: needs bash 4.4 or later" >&2; exit 2; }
+((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404)) || { echo "akern: needs bash 4.4 or later" >&2; exit 2; }
 set -u
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # badbot/: every script, side by side
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # akern-bash/: every script, side by side
 tmp=${TMPDIR:-/tmp}
-provider=${BADBOT_PROVIDER:-openai} model=${BADBOT_MODEL-} effort=${BADBOT_EFFORT-}
+provider=${AKERN_PROVIDER:-openai} model=${AKERN_MODEL-} effort=${AKERN_EFFORT-}
 
 # pipe FD: an anonymous pipe in fd FD, open for reading and writing. The fifo
 # is unlinked at once: nothing to clean up, nothing anyone else can open.
 pipe() {
-    local f=${tmp%/}/badbot-fifo.$$
+    local f=${tmp%/}/akern-fifo.$$
     mkfifo "$f" && eval "exec $1<>\"\$f\"" && rm "$f"
 }
-if [[ ${BADBOT_SESSION-} ]]; then # in a kernel: badbot.sh says so, and opened the bus
-    session=$BADBOT_SESSION
-    { : >&3; } 2>/dev/null || { echo "badbot: ${0##*/} has no bus (fd 3)" >&2; exit 2; }
+if [[ ${AKERN_SESSION-} ]]; then # in a kernel: akern-bash.sh says so, and opened the bus
+    session=$AKERN_SESSION
+    { : >&3; } 2>/dev/null || { echo "akern: ${0##*/} has no bus (fd 3)" >&2; exit 2; }
 else # run alone: the bus is stdout, and the session a scratch one, removed at exit
     exec 3>&1
-    scratch=$(mktemp -d "${tmp%/}/badbot-actor-XXXXXX") || exit 2
+    scratch=$(mktemp -d "${tmp%/}/akern-actor-XXXXXX") || exit 2
     readonly scratch # the trap removes this directory and nothing else
     session=$scratch/session.jsonl
     trap 'rm -rf -- "$scratch"' EXIT
@@ -52,13 +52,13 @@ put() { say "$(jq -nc "${@:2}" "$1")"; }
 # join ITEM...: the items, comma-separated: JSON values into an array's insides.
 join() { local IFS=,; echo "$*"; }
 
-# badbot's own commands, bin/ here: killtree, replace. Every actor has them, and
+# akern-bash's own commands, bin/ here: killtree, replace. Every actor has them, and
 # so every call, and every sub-agent.
 export PATH=$here/bin:$PATH
 
 # bare CMD...: runs CMD, in place of this process, outside this kernel: without
-# the bus, its lock, or its session. A badbot it starts is a kernel of its own.
-bare() { BADBOT_SESSION= exec "$@" 3>&- 4>&-; }
+# the bus, its lock, or its session. An akern-bash it starts is a kernel of its own.
+bare() { AKERN_SESSION= exec "$@" 3>&- 4>&-; }
 
 CALL='^\{"type":"[a-z_]+","call":"([^"]+)"' # an event about one tool call
 

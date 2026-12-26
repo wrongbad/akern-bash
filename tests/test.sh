@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/test.sh: badbot's tests, all at once, in parallel. No network, no key:
+# tests/test.sh: akern-bash's tests, all at once, in parallel. No network, no key:
 # the echo provider; for openai.sh and anthropic.sh a mock server (tests/mock.py),
 # and for claude.sh a stand-in claude (tests/bin/claude), both python3.
 #   tests/test.sh [-v] [-l] [NAME...]
@@ -14,11 +14,11 @@
 set -u
 TESTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(dirname "$TESTS")
-BADBOT=$REPO/badbot
+AKERN=$REPO/akern-bash
 exec 3>&- 4>&- # a kernel's fds, if this runs in one
-unset BADBOT_SESSION BADBOT_MODEL BADBOT_EFFORT OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL \
+unset AKERN_SESSION AKERN_MODEL AKERN_EFFORT OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL \
     ANTHROPIC_API_KEY ANTHROPIC_BASE_URL ANTHROPIC_MODEL
-export BADBOT_PROVIDER=echo NO_COLOR=1
+export AKERN_PROVIDER=echo NO_COLOR=1
 TIMEOUT=${TEST_TIMEOUT:-60} # seconds, for any one test
 VERBOSE=
 [[ ${TEST_VERBOSE:-0} != 0 ]] && VERBOSE=1
@@ -94,13 +94,13 @@ pids_gone() { local p; for p in $(<"$1"); do gone "$p" || return 1; done; }
 # lines N FILE: FILE has N lines
 lines() { [[ -f $2 && $(wc -l <"$2") -eq $1 ]]; }
 
-# kernel NAME [PROGRAM]: starts badbot.sh (or PROGRAM) $T/NAME in a process group
+# kernel NAME [PROGRAM]: starts akern-bash.sh (or PROGRAM) $T/NAME in a process group
 # of its own (PG), stdin a fifo this test holds open on fd IN.
 kernel() {
     local s=$T/$1
     rm -f "$s.in" && mkfifo "$s.in" || fail "mkfifo"
     set -m
-    "$BADBOT/${2:-badbot.sh}" "$s" <"$s.in" >"$s.stdout" 2>"$s.stderr" &
+    "$AKERN/${2:-akern-bash.sh}" "$s" <"$s.in" >"$s.stdout" 2>"$s.stderr" &
     PG=$!
     set +m
     echo "$PG" >>"$T/pgids"
@@ -337,7 +337,7 @@ t_settings() { # /provider, /model, /effort: listed, checked, set, asked for, an
     check s 'of("error") | map(.message) | sort == (["claude has no effort extreme: low, medium, high, xhigh, max",
         "no provider nope: /provider lists them", "/model: too many words"] | sort)' "not the errors: $(get s 'of("error") | tojson')"
     check s 'of("send")[-1].content == "/Users/k is a path"' "a path was not sent"
-    BADBOT_MODEL=y BADBOT_EFFORT=low kernel s # resumed: the session's settings, over the environment's
+    AKERN_MODEL=y AKERN_EFFORT=low kernel s # resumed: the session's settings, over the environment's
     type_ again
     wait_for s '.type == "run_end" and .run == 3'
     type_ /effort
@@ -349,14 +349,14 @@ t_settings() { # /provider, /model, /effort: listed, checked, set, asked for, an
 }
 
 t_settings_env() { # calls, and so sub-agents, run with the session's settings, resumed too
-    local env='printf %s "$BADBOT_PROVIDER/$BADBOT_MODEL/$BADBOT_EFFORT" >"'"$T"'/env"'
+    local env='printf %s "$AKERN_PROVIDER/$AKERN_MODEL/$AKERN_EFFORT" >"'"$T"'/env"'
     kernel s
     type_ '/model x' '/effort high' "$(call --arg c "$env" '{command:$c}')"
     wait_for s '.type == "run_end"'
     finish
     [[ $(<"$T/env") == echo/x/high ]] || fail "a call ran with $(<"$T/env"), not echo/x/high"
     rm "$T/env"
-    BADBOT_MODEL=y BADBOT_EFFORT=low kernel s
+    AKERN_MODEL=y AKERN_EFFORT=low kernel s
     type_ "$(call --arg c "$env" '{command:$c}')"
     wait_for s '.type == "run_end" and .run == 2'
     finish
@@ -381,7 +381,7 @@ t_usage() { # /usage: the last turn's usage, as is; shown as the context it adds
 }
 
 t_terminal() { # at a terminal (script's pty): arrows edit the line, up recalls the last, Ctrl-D ends
-    local cmd=("$BADBOT/badbot.sh" "$T/s")
+    local cmd=("$AKERN/akern-bash.sh" "$T/s")
     if script -q /dev/null true </dev/null >/dev/null 2>&1; then cmd=(script -q /dev/null "${cmd[@]}") # BSD, macOS
     elif script -qec true /dev/null </dev/null >/dev/null 2>&1; then cmd=(script -qec "$(printf '%q ' "${cmd[@]}")" /dev/null)
     else skip "no script(1) for a pty"; fi
@@ -393,12 +393,12 @@ t_terminal() { # at a terminal (script's pty): arrows edit the line, up recalls 
 
 t_exit_error() { # exit 1 when this kernel's last run ended in an error; not for one before it
     local rc
-    echo hi | BADBOT_PROVIDER=nope "$BADBOT/badbot.sh" s >out 2>&1; rc=$?
+    echo hi | AKERN_PROVIDER=nope "$AKERN/akern-bash.sh" s >out 2>&1; rc=$?
     ((rc == 1)) || fail "a failed run exited $rc, not 1: $(<out)"
     has s '.type == "run_end" and .reason == "error"' || fail "no run_end error"
-    "$BADBOT/badbot.sh" s </dev/null >out 2>&1; rc=$?
+    "$AKERN/akern-bash.sh" s </dev/null >out 2>&1; rc=$?
     ((rc == 0)) || fail "resumed with no run, it exited $rc: the error was an earlier kernel's"
-    echo again | "$BADBOT/badbot.sh" s >out 2>&1; rc=$?
+    echo again | "$AKERN/akern-bash.sh" s >out 2>&1; rc=$?
     ((rc == 0)) || fail "resumed, a run that is done exited $rc: $(<out)"
 }
 
@@ -408,9 +408,9 @@ rpc() { # ID METHOD [TEXT]: a request
         params:(if $m == "session/prompt" then {sessionId:"s", prompt:[{type:"text", text:$t}]} else {} end)}'
 }
 ACP='def said: [$e[] | .params.update? | select(.sessionUpdate == "agent_message_chunk") | .content.text] | join("");'
-t_acp() { # the handshake, a prompt, a call; run by a symlink, as badbot is
-    ln -s "$BADBOT/acp.sh" acp
-    BADBOT=$T kernel s acp
+t_acp() { # the handshake, a prompt, a call; run by a symlink, as akern is
+    ln -s "$AKERN/acp.sh" acp
+    AKERN=$T kernel s acp
     type_ "$(rpc 1 initialize)" "not JSON" "$(rpc 2 session/new)" "$(rpc 3 session/new)" "$(rpc 4 session/load)" \
         '{"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"prompt":[{"type":"text","text":"hi"},{"type":"resource_link","name":"f","uri":"file:///f"}]}}'
     wait_for s.stdout '.id == 5'
@@ -441,7 +441,7 @@ t_acp_cancel() { # a cancel kills the call; with only a job running, it ends the
     type_ "$cancel"
     wait_for s.stdout '.id == 1 and .result.stopReason == "cancelled"' 10
     type_ "$(rpc 2 session/prompt "$(call --arg f "$T/go" '{command:"until [ -e \($f) ]; do sleep 0.1; done", wait:0}')")"
-    until_ 15 grep -q '"run_end","run":2' "$T"/tmp/badbot-session-?????? || fail "the second run did not end"
+    until_ 15 grep -q '"run_end","run":2' "$T"/tmp/akern-session-?????? || fail "the second run did not end"
     type_ "$cancel"
     wait_for s.stdout '.id == 2 and .result.stopReason == "cancelled"' 10
     [[ $(count s.stdout '.params.update?.status? == "completed"') == 0 ]] || fail "the job did not go on"
@@ -452,17 +452,17 @@ t_acp_cancel() { # a cancel kills the call; with only a job running, it ends the
     check s.stdout "$ACP"'said | contains("echo: hello") and contains("has ended] [exit 0]")' "not the next answer, and the job's"
 }
 t_acp_error() { # the provider's error answers the prompt; one the model got over does not
-    BADBOT_PROVIDER=nope kernel s acp.sh
+    AKERN_PROVIDER=nope kernel s acp.sh
     type_ "$(rpc 1 session/prompt hi)"
     wait_for s.stdout '.id == 1'
     type_ '{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"prompt":[]}}'
     wait_for s.stdout '.id == 2'
     exec {IN}>&-
     until_ 10 empty "$PG" || fail "left running: $(procs "$PG")"
-    check s.stdout '[$e[].error.message] == ["no provider: badbot/providers/nope.sh", "nothing to send"]' "not the two errors: $(<s.stdout)"
+    check s.stdout '[$e[].error.message] == ["no provider: akern-bash/providers/nope.sh", "nothing to send"]' "not the two errors: $(<s.stdout)"
     printf '%s\n' '{"type":"rpc","id":1,"method":"session/prompt"}' '{"type":"run_start","run":1}' '{"type":"error","where":"provider","message":"old"}' \
         '{"type":"run_end","run":1,"reason":"done"}' '{"type":"settled"}' '{"type":"rpc","id":2,"method":"session/prompt"}' \
-        '{"type":"run_start","run":2}' '{"type":"run_end","run":2,"reason":"error"}' | "$BADBOT/show.sh" acp >out.jsonl
+        '{"type":"run_start","run":2}' '{"type":"run_end","run":2,"reason":"error"}' | "$AKERN/show.sh" acp >out.jsonl
     check out.jsonl '$e[0].result.stopReason == "end_turn" and $e[1].error.message == "the provider failed"' "an old error, answered: $(<out.jsonl)"
 }
 
@@ -503,7 +503,7 @@ t_context_size() { # a turn's results end with it, once; nothing when the provid
             '{"type":"turn_end","run":1,"turn":1,"stop":"tool_use"'"$usage"'}' \
             '{"type":"block","call":"t1","block":{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"one"}]}}' \
             '{"type":"block","call":"t2","block":{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"two"}]}}' |
-            "$BADBOT/inbox.sh" >out.jsonl
+            "$AKERN/inbox.sh" >out.jsonl
         [[ $usage ]] && want='[["one"],["two","[context: 135 tokens]"]]' || want='[["one"],["two"]]'
         check out.jsonl 'of("message") | map(select(.source == "results"))[0].message.content | map(.content | map(.text)) == '"$want" \
             "not $want: $(get out.jsonl 'of("message") | tojson')"
@@ -511,7 +511,7 @@ t_context_size() { # a turn's results end with it, once; nothing when the provid
 }
 
 t_replace() { # verbatim, whole lines, once or --all, in place; and on every call's PATH
-    local r=$BADBOT/bin/replace
+    local r=$AKERN/bin/replace
     printf 'a\nkeep $HOME `x` & \\n "q" '"'"'s'"'"'\nb & c\nend\n\n' >f
     "$r" f 3<<'O' 4<<'N' >out || fail "replace failed: $(<out)"
 keep $HOME `x` & \n "q" 's'
@@ -630,14 +630,14 @@ t_media() { # an image becomes an image block; other bytes, and long lines, stay
 
 t_actors() {
     local out
-    out=$(echo hi | "$BADBOT/input.sh")
+    out=$(echo hi | "$AKERN/input.sh")
     [[ $out == $'{"type":"send","content":"hi"}\n{"type":"eof"}' ]] || fail "input.sh alone: $out"
-    printf '%s\n' '{"type":"send","content":"hi"}' '{"type":"eof"}' | "$BADBOT/inbox.sh" | "$BADBOT/model.sh" >out.jsonl
+    printf '%s\n' '{"type":"send","content":"hi"}' '{"type":"eof"}' | "$AKERN/inbox.sh" | "$AKERN/model.sh" >out.jsonl
     valid out.jsonl
     check out.jsonl 'of("turn_end") | length == 1 and .[0].stop == "end_turn"' "inbox | model: no turn ended"
     check out.jsonl 'of("message") | map(select(.source == "assistant"))[0].message.content | text == "echo: hi "' "inbox | model: no 'echo: hi'"
     echo '{"type":"message","source":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"shell","input":{"command":"echo out"}}]}}' |
-        "$BADBOT/tools.sh" >tools.jsonl
+        "$AKERN/tools.sh" >tools.jsonl
     check tools.jsonl 'of("block") | length == 1 and (.[0].block.content | text) == "[exit 0]\nout\n"' "tools.sh alone: no block"
     local left
     left=$(ls -A "$TMPDIR")
@@ -647,7 +647,7 @@ t_actors() {
 t_nobus() {
     local a err rc
     for a in input inbox model tools; do
-        err=$(BADBOT_SESSION=$T/s "$BADBOT/$a.sh" 2>&1 3>&- >/dev/null </dev/null)
+        err=$(AKERN_SESSION=$T/s "$AKERN/$a.sh" 2>&1 3>&- >/dev/null </dev/null)
         rc=$?
         ((rc != 0)) || fail "$a.sh exited 0 with no bus"
         [[ $err == *"has no bus"* ]] || fail "$a.sh did not say it has no bus: $err"
@@ -667,7 +667,7 @@ t_ids() {
         jq -nc --arg c "$evil2" '{type:"cancel", call:$c}'
         jq -nc --arg c "$evil3" '{type:"cancel", call:$c}'
         jq -nc --arg c "$evil3" '{type:"block", call:$c, block:{type:"tool_result", tool_use_id:$c, content:[]}}'
-    } | BADBOT_SESSION=$T/s "$BADBOT/tools.sh" 3>bus >/dev/null
+    } | AKERN_SESSION=$T/s "$AKERN/tools.sh" 3>bus >/dev/null
     valid bus
     check bus 'of("block") | map({(.call): .block.status}) | add == {"'"$evil1"'": "exit 0", "../x": "exit 0", "'"$evil2"'": "killed"}' \
         "tools: blocks are not (one, two: exit 0, sleep: killed): $(get bus 'of("block") | map([.call, .block.status]) | tojson')"
@@ -682,7 +682,7 @@ t_ids() {
         done
         echo '{"type":"abort","jobs":true}'
         echo '{"type":"eof"}'
-    } | BADBOT_SESSION=$T/s2 "$BADBOT/inbox.sh" 3>bus2 >/dev/null
+    } | AKERN_SESSION=$T/s2 "$AKERN/inbox.sh" 3>bus2 >/dev/null
     valid bus2
     check bus2 'of("message")[0].message.content | map(.tool_use_id // empty) == ["'"$evil1"'", "../x", "'"$evil2"'"]' \
         "inbox: the results message does not keep the ids: $(get bus2 'of("message") | tojson')"
@@ -692,11 +692,11 @@ t_ids() {
 t_subagent() {
     kernel s
     local q
-    printf -v q %q "$BADBOT/badbot.sh"
-    type_ "$(call --arg c "echo \"say hi\" | BADBOT_PROVIDER=echo $q" '{command:$c, wait:0}')"
+    printf -v q %q "$AKERN/akern-bash.sh"
+    type_ "$(call --arg c "echo \"say hi\" | AKERN_PROVIDER=echo $q" '{command:$c, wait:0}')"
     wait_for s '.type == "message" and (.message.content | tostring | contains("[the job"))' 30
     finish
-    local inner=("$TMPDIR"/badbot-session-??????)
+    local inner=("$TMPDIR"/akern-session-??????)
     ((${#inner[@]} == 1)) && [[ -f ${inner[0]} ]] || fail "no session of its own for the subagent: ${inner[*]}"
     check "${inner[0]}" '$e[0].type == "hello" and $e[0].session == "'"${inner[0]}"'" and $e[-1].type == "exit"
         and of("run_end")[0].reason == "done"' "the subagent's session did not run to done"
@@ -708,10 +708,10 @@ t_subagent() {
 t_killtree() { # the job's note says how to stop it, and that stops all of it: a subagent, its actors, its call
     kernel s
     local q sub inner stop
-    printf -v q %q "$BADBOT/badbot.sh"
+    printf -v q %q "$AKERN/akern-bash.sh"
     printf -v sub %q "$T/sub"
     printf -v inner %q "$(call --arg p "$T/pids" '{command:"sleep 37 & echo $! >>\($p | @sh); wait"}')" # one call: ! splits on ;
-    type_ "$(call --arg c "echo $inner | BADBOT_PROVIDER=echo $q $sub" '{command:$c, wait:0}')"
+    type_ "$(call --arg c "echo $inner | AKERN_PROVIDER=echo $q $sub" '{command:$c, wait:0}')"
     wait_for s '.type == "run_end"'
     until_ 15 lines 1 pids || fail "the subagent's call did not start"
     stop=$(get s '[of("message")[] | .message.content[]? | text | capture("To stop it: (?<k>.*)\\]$").k][0] // ""')
@@ -725,10 +725,10 @@ t_killtree() { # the job's note says how to stop it, and that stops all of it: a
 }
 
 t_skills() { # the system prompt lists every skill, by name and description, with its file
-    "$BADBOT/system-prompt.sh" >prompt || fail "system-prompt.sh exited $?"
+    "$AKERN/system-prompt.sh" >prompt || fail "system-prompt.sh exited $?"
     grep -qx "Skills: read a skill's file before relying on it." prompt || fail "no Skills: section"
     local file n=0 name
-    for file in "$BADBOT"/skills/*/SKILL.md; do
+    for file in "$AKERN"/skills/*/SKILL.md; do
         name=$(sed -n 's/^name: *//p' "$file" | head -n 1)
         grep -q "^- $name: .* ($file)\$" prompt || fail "no line for $name ($file)"
         ((n++))
@@ -741,7 +741,7 @@ t_skills() { # the system prompt lists every skill, by name and description, wit
 REQ='{"model":"test-model","session":"s","system":"be brief","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"tools":[],"params":{}}'
 openai() { # SCENARIO [REQUEST]
     printf '%s\n' "${2:-$REQ}" | OPENAI_BASE_URL=http://127.0.0.1:$MOCK_PORT/$1 OPENAI_API_KEY=sk-test \
-        "$BADBOT/providers/openai.sh" >out.jsonl 2>err || fail "openai.sh exited $?"
+        "$AKERN/providers/openai.sh" >out.jsonl 2>err || fail "openai.sh exited $?"
     valid out.jsonl
     check out.jsonl '(of("result") | length) == 1 and $e[-1].type == "result"' "the last event is not its one result"
 }
@@ -808,7 +808,7 @@ t_openai_down() { # a 503 every time: 5 tries, then its error
 t_openai_sigterm_retry() { # SIGTERM between tries: aborted at once, and nothing left
     set -m
     OPENAI_BASE_URL=http://127.0.0.1:$MOCK_PORT/down-sigterm OPENAI_API_KEY=sk-test \
-        "$BADBOT/providers/openai.sh" <<<"$REQ" >out.jsonl 2>err &
+        "$AKERN/providers/openai.sh" <<<"$REQ" >out.jsonl 2>err &
     local pid=$!
     set +m
     echo "$pid" >>pgids
@@ -829,7 +829,7 @@ deltas() { [[ $(count out.jsonl '.type == "text_delta"') == "$1" ]]; }
 t_openai_sigterm() {
     set -m # its own group: openai.sh, curl, jq
     OPENAI_BASE_URL=http://127.0.0.1:$MOCK_PORT/slow OPENAI_API_KEY=sk-test \
-        "$BADBOT/providers/openai.sh" <<<"$REQ" >out.jsonl 2>err &
+        "$AKERN/providers/openai.sh" <<<"$REQ" >out.jsonl 2>err &
     local pid=$!
     set +m
     echo "$pid" >>pgids
@@ -849,7 +849,7 @@ t_openai_request() {
             {type:"text", text:"thanks"}]},
         {role:"assistant", content:[{type:"tool_use", id:"t2", name:"shell", input:{command:"cat dot.png"}}]},
         {role:"user", content:[{type:"tool_result", tool_use_id:"t2", content:[{type:"text", text:"[exit 0; image/png, 70 bytes]"},
-            {type:"image", source:{type:"base64", media_type:"image/png", data:"AAAA"}}]}]}]' <<<"$REQ" | jq -c --slurpfile t "$BADBOT/tools.json" '.tools = ($t[0] | map(del(.program)))')
+            {type:"image", source:{type:"base64", media_type:"image/png", data:"AAAA"}}]}]}]' <<<"$REQ" | jq -c --slurpfile t "$AKERN/tools.json" '.tools = ($t[0] | map(del(.program)))')
     openai request "$req" # the text stream, its request kept apart
     jq -e '.messages[1:] == [{role:"user", content:"hi"},
         {role:"assistant", content:"ok", tool_calls:[{id:"t1", type:"function", function:{name:"shell", arguments:"{\"command\":\"ls\"}"}}]},
@@ -863,19 +863,19 @@ t_openai_request() {
 }
 t_openai_list() { # its models, sorted; its efforts; the effort asked for is reasoning_effort
     OPENAI_BASE_URL=http://127.0.0.1:$MOCK_PORT/list OPENAI_API_KEY=sk-test OPENAI_MODEL=a \
-        "$BADBOT/providers/openai.sh" --list model >out.json 2>err || fail "--list model exited $?: $(<err)"
+        "$AKERN/providers/openai.sh" --list model >out.json 2>err || fail "--list model exited $?: $(<err)"
     jq -e '. == {choices:["a", "b"], default:"a"}' out.json >/dev/null || fail "not the models: $(<out.json)"
     [[ $(<"$MOCK_DIR/get-list") == $'/list/models\nBearer sk-test' ]] || fail "not asked with the key: $(<"$MOCK_DIR/get-list")"
-    ! OPENAI_BASE_URL=http://127.0.0.1:$MOCK_PORT/unauthorized "$BADBOT/providers/openai.sh" --list model >out.json 2>err ||
+    ! OPENAI_BASE_URL=http://127.0.0.1:$MOCK_PORT/unauthorized "$AKERN/providers/openai.sh" --list model >out.json 2>err ||
         fail "--list model succeeded, unauthorized"
     [[ $(<err) == "Incorrect API key provided: sk-test" ]] || fail "not the API's error: $(<err)"
-    "$BADBOT/providers/openai.sh" --list effort | jq -e '.choices | index("low") and index("high")' >/dev/null || fail "no efforts"
+    "$AKERN/providers/openai.sh" --list effort | jq -e '.choices | index("low") and index("high")' >/dev/null || fail "no efforts"
     openai effort "$(jq -c '.effort = "low"' <<<"$REQ")"
     jq -e '.reasoning_effort == "low"' "$MOCK_DIR/request-effort.json" >/dev/null ||
         fail "no reasoning_effort: $(cat "$MOCK_DIR/request-effort.json")"
 }
 t_openai_kernel() {
-    BADBOT_PROVIDER=openai BADBOT_MODEL=test-model OPENAI_API_KEY=sk-test \
+    AKERN_PROVIDER=openai AKERN_MODEL=test-model OPENAI_API_KEY=sk-test \
         OPENAI_BASE_URL=http://127.0.0.1:$MOCK_PORT/kernel kernel s
     type_ hi
     wait_for s '.type == "run_end"'
@@ -888,7 +888,7 @@ t_openai_kernel() {
 # anthropic.sh, alone, against the mock: REQ in, its events in out.jsonl.
 anthropic() { # SCENARIO [REQUEST]
     printf '%s\n' "${2:-$REQ}" | ANTHROPIC_BASE_URL=http://127.0.0.1:$MOCK_PORT/$1 ANTHROPIC_API_KEY=sk-test \
-        "$BADBOT/providers/anthropic.sh" >out.jsonl 2>err || fail "anthropic.sh exited $?"
+        "$AKERN/providers/anthropic.sh" >out.jsonl 2>err || fail "anthropic.sh exited $?"
     valid out.jsonl
     check out.jsonl '(of("result") | length) == 1 and $e[-1].type == "result"' "the last event is not its one result"
 }
@@ -938,7 +938,7 @@ t_anthropic_midstream() {
 t_anthropic_sigterm() {
     set -m # its own group: anthropic.sh, curl, jq
     ANTHROPIC_BASE_URL=http://127.0.0.1:$MOCK_PORT/a-slow ANTHROPIC_API_KEY=sk-test \
-        "$BADBOT/providers/anthropic.sh" <<<"$REQ" >out.jsonl 2>err &
+        "$AKERN/providers/anthropic.sh" <<<"$REQ" >out.jsonl 2>err &
     local pid=$!
     set +m
     echo "$pid" >>pgids
@@ -957,7 +957,7 @@ t_anthropic_request() {
         {role:"user", content:[{type:"tool_result", tool_use_id:"t1", is_error:false, content:[{type:"text", text:"[exit 0]\nfile"}],
             name:"shell", status:"exit 0", ran:0}, {type:"x-note", text:"not for the API"}, {type:"text", text:"thanks"}]}]
         | .params = {fallbacks:null, output_config:{effort:"low"}}' <<<"$REQ" |
-        jq -c --slurpfile t "$BADBOT/tools.json" '.tools = ($t[0] | map(del(.program)))')
+        jq -c --slurpfile t "$AKERN/tools.json" '.tools = ($t[0] | map(del(.program)))')
     anthropic a-request "$req"
     jq -e '.messages[1:] == [{role:"assistant", content:[{type:"thinking", thinking:"", signature:"s1"}, {type:"text", text:"ok"},
             {type:"tool_use", id:"t1", name:"shell", input:{command:"ls"}}]},
@@ -970,16 +970,16 @@ t_anthropic_request() {
 }
 t_anthropic_list() { # its models, in the API's order; its efforts; the effort asked for is output_config's
     ANTHROPIC_BASE_URL=http://127.0.0.1:$MOCK_PORT/a-list ANTHROPIC_API_KEY=sk-test \
-        "$BADBOT/providers/anthropic.sh" --list model >out.json 2>err || fail "--list model exited $?: $(<err)"
+        "$AKERN/providers/anthropic.sh" --list model >out.json 2>err || fail "--list model exited $?: $(<err)"
     jq -e '. == {choices:["b", "a"], default:"claude-opus-5-5"}' out.json >/dev/null || fail "not the models: $(<out.json)"
     [[ $(<"$MOCK_DIR/get-a-list") == $'/a-list/v1/models?limit=1000\nsk-test' ]] || fail "not asked with the key: $(<"$MOCK_DIR/get-a-list")"
-    "$BADBOT/providers/anthropic.sh" --list effort | jq -e '.default == "high" and (.choices | index("max"))' >/dev/null || fail "no efforts"
+    "$AKERN/providers/anthropic.sh" --list effort | jq -e '.default == "high" and (.choices | index("max"))' >/dev/null || fail "no efforts"
     anthropic a-effort "$(jq -c '.effort = "max"' <<<"$REQ")"
     jq -e '.output_config == {effort:"max"}' "$MOCK_DIR/request-a-effort.json" >/dev/null ||
         fail "not effort max: $(jq -c .output_config "$MOCK_DIR/request-a-effort.json")"
 }
 t_anthropic_kernel() {
-    BADBOT_PROVIDER=anthropic BADBOT_MODEL=test-model ANTHROPIC_API_KEY=sk-test \
+    AKERN_PROVIDER=anthropic AKERN_MODEL=test-model ANTHROPIC_API_KEY=sk-test \
         ANTHROPIC_BASE_URL=http://127.0.0.1:$MOCK_PORT/a-kernel kernel s
     type_ hi
     wait_for s '.type == "run_end"'
@@ -998,7 +998,7 @@ a_text() { # INDEX TEXT: a text block, whole
 }
 a_call() { # INDEX ID INPUT
     jq -nc --argjson i "$1" --arg id "$2" --arg in "$3" '[{type:"content_block_start", index:$i,
-        content_block:{type:"tool_use", id:$id, name:"mcp__badbot__shell", input:{}}},
+        content_block:{type:"tool_use", id:$id, name:"mcp__akern__shell", input:{}}},
         {type:"content_block_delta", index:$i, delta:{type:"input_json_delta", partial_json:$in}}]'
 }
 a_stop() { jq -nc --arg s "$1" '[{type:"message_delta", delta:{stop_reason:$s}, usage:{output_tokens:3}}, {type:"message_stop"}]'; }
@@ -1012,7 +1012,7 @@ fake_claude() { # REPLY...: the replies, in order
 }
 CC_REQ=$(jq -c '.session = "SESSION" | .model = "opus"' <<<"$REQ")
 claude_turn() { # REQUEST: one turn, its events in out.jsonl
-    printf '%s\n' "$1" | "$BADBOT/providers/claude.sh" >out.jsonl 2>err || fail "claude.sh exited $?"
+    printf '%s\n' "$1" | "$AKERN/providers/claude.sh" >out.jsonl 2>err || fail "claude.sh exited $?"
     valid out.jsonl
     check out.jsonl '(of("result") | length) == 1 and $e[-1].type == "result"' "the last event is not its one result: $(cat out.jsonl)"
 }
@@ -1023,12 +1023,12 @@ starts() { count log.jsonl 'has("start")'; }
 t_claude_turns() {
     fake_claude "$(reply_call toolu_1 '{"command":"ls"}')" "$(reply_text Done.)" "$(reply_text Again.)"
     local r1 r2 r3
-    r1=$(jq -c --arg s "$T/s" --slurpfile t "$BADBOT/tools.json" '.session = $s | .tools = ($t[0] | map(del(.program)))' <<<"$CC_REQ")
+    r1=$(jq -c --arg s "$T/s" --slurpfile t "$AKERN/tools.json" '.session = $s | .tools = ($t[0] | map(del(.program)))' <<<"$CC_REQ")
     claude_turn "$r1"
     check out.jsonl 'of("result")[0] | .stop == "tool_use" and .message.content == [{type:"tool_use", id:"toolu_1", name:"shell", input:{command:"ls"}}]' \
         "not the call, unprefixed: $(tail -n1 out.jsonl)"
     check log.jsonl '$e[0].start as $a | ($a | index("--model")) as $m | $a[$m + 1] == "opus"
-        and ($a | index("--allowedTools")) as $t | $a[$t + 1] == "mcp__badbot__shell"
+        and ($a | index("--allowedTools")) as $t | $a[$t + 1] == "mcp__akern__shell"
         and ($a | index("--system-prompt")) as $s | $a[$s + 1] == "be brief"' "not started with the model, tools and system prompt"
     check log.jsonl '[$e[] | .mcp? // empty | select(.[0].method == "tools/list")][0][1].response.mcp_response.result.tools
         | length == 1 and .[0].name == "shell" and .[0].inputSchema.required == ["command"]' "tools/list did not list shell"
@@ -1076,14 +1076,14 @@ t_claude_restart() { # another effort: a new claude, given the history
     check out.jsonl 'of("result")[0].message.content == [{type:"text", text:"Fresh."}]' "not Fresh.: $(tail -n1 out.jsonl)"
     [[ $(starts) == 2 ]] || fail "claude started $(starts) times, not twice"
     check log.jsonl '($e | map(has("start")) | rindex(true)) as $i | [$e[$i + 1:][] | .in? // empty | select(.type == "user" or .type == "assistant")]
-        | length == 3 and .[0].shouldQuery == false and .[1].type == "assistant" and .[1].message.content[0].name == "mcp__badbot__shell"
+        | length == 3 and .[0].shouldQuery == false and .[1].type == "assistant" and .[1].message.content[0].name == "mcp__akern__shell"
           and (.[2] | has("shouldQuery") | not) and (.[2].message.content | map(.type)) == ["tool_result", "text"]
           and (.[2].message.content[0] | has("name") | not)' "the new claude was not given the history: $(tail -n 3 log.jsonl | cut -c1-300)"
 }
 t_claude_sigterm() {
     fake_claude "$(jq -nc --argjson m "$A_START" --argjson a "$(a_text 0 "partial text")" --argjson c "$(a_call 1 toolu_9 '{}')" '{events:([$m] + $a + $c)}')"
     set -m
-    jq -c --arg s "$T/s" '.session = $s' <<<"$CC_REQ" | "$BADBOT/providers/claude.sh" >out.jsonl 2>err &
+    jq -c --arg s "$T/s" '.session = $s' <<<"$CC_REQ" | "$AKERN/providers/claude.sh" >out.jsonl 2>err &
     local pid=$!
     set +m
     echo "$pid" >>pgids
@@ -1106,7 +1106,7 @@ t_claude_noclaude() {
 }
 t_claude_kernel() {
     fake_claude "$(reply_call toolu_1 '{"command":"echo from-the-tool"}')" "$(reply_text Done.)"
-    BADBOT_PROVIDER=claude kernel s
+    AKERN_PROVIDER=claude kernel s
     type_ hi
     wait_for s '.type == "run_end"'
     finish
@@ -1125,7 +1125,7 @@ t_claude_effort() { # the request's effort is --effort, over params.effort; anot
     claude_turn "$r2"
     check log.jsonl '[$e[] | .start? // empty | index("--effort") as $i | .[$i + 1]] == ["max", "medium"]' \
         "not started with --effort max, then medium: $(grep start log.jsonl | cut -c1-300)"
-    "$BADBOT/providers/claude.sh" --list model | jq -e '.choices == ["fable", "opus", "sonnet", "haiku"] and .default == ""' >/dev/null ||
+    "$AKERN/providers/claude.sh" --list model | jq -e '.choices == ["fable", "opus", "sonnet", "haiku"] and .default == ""' >/dev/null ||
         fail "not claude's aliases"
 }
 
@@ -1156,7 +1156,7 @@ for need in jq ps awk mkfifo; do
 done
 
 tmp=${TMPDIR:-/tmp}
-ROOT=$(mktemp -d "${tmp%/}/badbot-tests.XXXXXX") || exit 2
+ROOT=$(mktemp -d "${tmp%/}/akern-tests.XXXXXX") || exit 2
 declare -A job=() started=()
 MOCK_PG=
 

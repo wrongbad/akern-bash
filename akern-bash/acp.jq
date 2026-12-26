@@ -1,4 +1,4 @@
-# acp.jq: the event stream as an ACP client reads it: badbot.sh's stdout, by
+# acp.jq: the event stream as an ACP client reads it: akern-bash.sh's stdout, by
 # show.sh, for acp.sh. It remembers the prompts to answer, whether a run is open
 # or about to be, and how the last one ended. A prompt is answered when all is
 # settled, jobs included, as clients do not listen after the answer; or, stopped

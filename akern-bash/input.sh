@@ -4,7 +4,7 @@
 # command, put as is with its type first; a slash command is the command it
 # stands for; /usage, the last turn's usage, as is; at the end of stdin, eof. And the bus comes down the pipeline:
 # every event anyone says, in order, until exit.
-#   echo hi | badbot/input.sh       (run alone: what is typed, to stdout)
+#   echo hi | akern-bash/input.sh       (run alone: what is typed, to stdout)
 . "$(dirname "$0")/lib.sh"
 
 # slash LINE: the command a slash command stands for. A setting's name, alone,

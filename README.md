@@ -1,4 +1,4 @@
-# badbot
+# akern-bash
 
 An agent in bash, built as a concurrent actor bus: one pipeline of small
 programs, each reacting to the session events it cares about.
@@ -18,7 +18,7 @@ waits on anything else:
 - **Commands run in the background.** A build, a test suite, a server: once
   its wait runs out, or you speak, it goes on as a job. The model goes on too,
   and the job's result wakes it when it ends.
-- **Subagents are commands.** Any agent with a command line, badbot included,
+- **Subagents are commands.** Any agent with a command line, akern-bash included,
   runs as a job: the model starts one, keeps working, and hears back when it
   is done.
 
@@ -30,7 +30,7 @@ it asks for, send the results back, until it stops asking.
 real model. A loop does one thing at a time, and while it does it, it hears
 nothing.
 
-| | A loop | badbot |
+| | A loop | akern-bash |
 |---|---|---|
 | You type while it works | waits for the run to end | reaches the model at its next step ([6](#6-talking-while-it-works)) |
 | You stop it mid-command | the session cannot go on: a call has no answer | Ctrl-C; run it again on the same session, and it goes on ([7](#7-pre-emption)) |
@@ -43,8 +43,8 @@ while it runs: it goes on as a job, the model answers you, and the job's
 result wakes the model again when it ends. Nobody polls:
 
 <pre>
-$ badbot/badbot.sh
-<b>session</b> /var/folders/56/…/T/badbot-session-d3kkJl
+$ akern-bash/akern-bash.sh
+<b>session</b> /var/folders/56/…/T/akern-session-d3kkJl
 <b>you</b> can you run sleep 10
 <b>bash</b> sleep 10 &amp;&amp; echo done
 Is it running?
@@ -59,37 +59,37 @@ Is it running?
 What you type mid-run has no label: the terminal shows it as you type, and a
 prompt only waits for you between runs.
 
-[The story](#the-story-of-a-kernel), below, builds badbot from a bare `tee`
+[The story](#the-story-of-a-kernel), below, builds akern-bash from a bare `tee`
 up, one idea per chapter. It needs bash, `jq`, and `curl` for a real model.
 
 ## Try it
 
 Needs bash 4.4 or later (macOS: `brew install bash`), `jq` and `curl`.
 Installing is a clone and a symlink. The scripts stay together in the clone,
-and only `badbot` goes on your PATH (here `~/.local/bin`; any directory on
+and only `akern` goes on your PATH (here `~/.local/bin`; any directory on
 your PATH will do):
 
 ```bash
-git clone https://github.com/wrongbad/badbot.git ~/badbot
-ln -s ~/badbot/badbot/badbot.sh ~/.local/bin/badbot
+git clone https://github.com/wrongbad/akern-bash.git ~/akern-bash
+ln -s ~/akern-bash/akern-bash/akern-bash.sh ~/.local/bin/akern
 ```
 
-`git pull` in the clone updates it; `rm ~/.local/bin/badbot` uninstalls it.
+`git pull` in the clone updates it; `rm ~/.local/bin/akern` uninstalls it.
 Then:
 
 ```bash
-export OPENAI_API_KEY=sk-... BADBOT_MODEL=gpt-5   # or OPENAI_MODEL
-badbot [session]
+export OPENAI_API_KEY=sk-... AKERN_MODEL=gpt-5   # or OPENAI_MODEL
+akern [session]
 ```
 
 Or with Claude, by API key or on a Claude subscription, through Claude Code:
 
 ```bash
-BADBOT_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-... badbot
+AKERN_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-... akern
 ```
 
 ```bash
-BADBOT_PROVIDER=claude BADBOT_MODEL=opus badbot
+AKERN_PROVIDER=claude AKERN_MODEL=opus akern
 ```
 
 Type, and it answers. Type again while it works, and it reads you at its next
@@ -102,9 +102,9 @@ and 0 otherwise.
 
 | Variable | Default | |
 |---|---|---|
-| `BADBOT_PROVIDER` | `openai` | [`openai`](badbot/providers/openai.sh): any Chat Completions server, by `OPENAI_BASE_URL`; [`anthropic`](badbot/providers/anthropic.sh): Anthropic's Messages API, by `ANTHROPIC_API_KEY` (and `ANTHROPIC_BASE_URL`); [`claude`](badbot/providers/claude.sh): the `claude` CLI on your PATH, on your Claude subscription; [`echo`](badbot/providers/echo.sh): a stand-in, no key needed, that echoes you, and asks for shell commands when a line starts with `!` |
-| `BADBOT_MODEL` | by provider | the model: for `openai`, `OPENAI_MODEL`; for `anthropic`, `ANTHROPIC_MODEL`, else `claude-opus-5-5`; for `claude`, an alias (`fable`, `opus`, `sonnet`, `haiku`) or an id, else Claude Code's default |
-| `BADBOT_EFFORT` | by provider | how hard the model thinks: for `anthropic` and `claude`, `low`, `medium`, `high`, `xhigh` or `max`; for `openai`, its `reasoning_effort` |
+| `AKERN_PROVIDER` | `openai` | [`openai`](akern-bash/providers/openai.sh): any Chat Completions server, by `OPENAI_BASE_URL`; [`anthropic`](akern-bash/providers/anthropic.sh): Anthropic's Messages API, by `ANTHROPIC_API_KEY` (and `ANTHROPIC_BASE_URL`); [`claude`](akern-bash/providers/claude.sh): the `claude` CLI on your PATH, on your Claude subscription; [`echo`](akern-bash/providers/echo.sh): a stand-in, no key needed, that echoes you, and asks for shell commands when a line starts with `!` |
+| `AKERN_MODEL` | by provider | the model: for `openai`, `OPENAI_MODEL`; for `anthropic`, `ANTHROPIC_MODEL`, else `claude-opus-5-5`; for `claude`, an alias (`fable`, `opus`, `sonnet`, `haiku`) or an id, else Claude Code's default |
+| `AKERN_EFFORT` | by provider | how hard the model thinks: for `anthropic` and `claude`, `low`, `medium`, `high`, `xhigh` or `max`; for `openai`, its `reasoning_effort` |
 
 In a session, `/provider`, `/model` and `/effort` list the choices, and with
 a name, choose one (`default`: the provider's own). `/provider NAME MODEL`
@@ -127,33 +127,33 @@ it came, so `jq 'select(.type == "usage")' SESSION` shows all of it.
 `anthropic` asks for adaptive thinking, high effort, server-side fallbacks and
 prompt caching, and retries an overloaded or rate-limited API before any text
 comes. `claude` keeps one `claude -p` for the session, between turns, and
-gives it badbot's tools over MCP (the model sees `mcp__badbot__shell`); Claude
+gives it akern-bash's tools over MCP (the model sees `mcp__akern__shell`); Claude
 Code's own tools, settings, CLAUDE.md and memory are off. Claude Code adds its
 own lines to the system prompt, and thinking arrives without its text.
 
-The system prompt is what [`badbot/system-prompt.sh`](badbot/system-prompt.sh)
+The system prompt is what [`akern-bash/system-prompt.sh`](akern-bash/system-prompt.sh)
 prints.
 
-Another program can sit where you do. [`badbot/acp.sh`](badbot/acp.sh) is
-badbot as an [ACP](https://agentclientprotocol.com) agent, version 1: the same
-kernel, with JSON-RPC typed in, and [`acp.jq`](badbot/acp.jq) in place of
+Another program can sit where you do. [`akern-bash/acp.sh`](akern-bash/acp.sh) is
+akern-bash as an [ACP](https://agentclientprotocol.com) agent, version 1: the same
+kernel, with JSON-RPC typed in, and [`acp.jq`](akern-bash/acp.jq) in place of
 `show.jq`. In [Omnigent](https://github.com/omnigent-ai/omnigent), it goes in
 `~/.omnigent/config.yaml`, with the variables it may see:
 
 ```yaml
 acp:
   agents:
-    - name: badbot
-      command: /path/to/badbot/badbot/acp.sh
+    - name: akern
+      command: /path/to/akern-bash/akern-bash/acp.sh
       omnigent_mcp: false
       inject_system_prompt: false
-      env_passthrough: [BADBOT_PROVIDER, BADBOT_MODEL, BADBOT_EFFORT, ANTHROPIC_API_KEY]
+      env_passthrough: [AKERN_PROVIDER, AKERN_MODEL, AKERN_EFFORT, ANTHROPIC_API_KEY]
 ```
 
 Such a client hears nothing between turns, so a turn lasts until its jobs have
 ended, not only the model's answer: start a server, and it is yours to stop.
 Stopping ends the wait, and the job goes on. Omnigent gives up on a turn after
-300 seconds with nothing new. And badbot asks no one before it runs a command,
+300 seconds with nothing new. And akern-bash asks no one before it runs a command,
 so a client's approvals do not apply: only its sandbox does.
 
 The tests take about ten seconds, with no key and no network (python3 for the
@@ -168,11 +168,11 @@ tests/test.sh
 An agent kernel, built up from nothing, one idea at a time. Each chapter adds
 one thing and says why it was needed. Chapters 0 to 2 are small scripts in
 [`docs/`](docs), [`0-tee.sh`](docs/0-tee.sh) to [`2-agent.sh`](docs/2-agent.sh);
-from chapter 4 on, the program is [`badbot/badbot.sh`](badbot/badbot.sh) and the
+from chapter 4 on, the program is [`akern-bash/akern-bash.sh`](akern-bash/akern-bash.sh) and the
 actors beside it, each short enough to read whole.
 
-The examples need no API key: they assume `export BADBOT_PROVIDER=echo`, which runs
-[`badbot/providers/echo.sh`](badbot/providers/echo.sh), a stand-in model that echoes you, and
+The examples need no API key: they assume `export AKERN_PROVIDER=echo`, which runs
+[`akern-bash/providers/echo.sh`](akern-bash/providers/echo.sh), a stand-in model that echoes you, and
 asks for shell commands when a line starts with `!`. Without it, the model is
 OpenAI's.
 
@@ -200,7 +200,7 @@ end, as the last stage of the kernel.)
 ### 1. Someone to talk to
 
 A model is a program. Not a library, not an SDK: a program that reads one
-request line on stdin and writes lines on stdout. badbot calls it a
+request line on stdin and writes lines on stdout. akern-bash calls it a
 **provider** ([events.md](docs/events.md#providers) has the details):
 
 ```
@@ -223,7 +223,7 @@ while IFS= read -r text; do
             '{"type":"text_delta"'*) jq -j .text <<<"$line" ;;
             '{"type":"result"'*) jq -c '{type:"message", message}' <<<"$line" >>"$session" && echo ;;
         esac
-    done < <(jq -sc --arg m "${BADBOT_MODEL-}" '{model:$m, messages:map(select(.type == "message").message)}' \
+    done < <(jq -sc --arg m "${AKERN_MODEL-}" '{model:$m, messages:map(select(.type == "message").message)}' \
         "$session" | "$provider")
 done
 ```
@@ -236,10 +236,10 @@ Three ideas live in these lines and never leave:
   is `type`, and the session file holds one per line, so
   `case $line in '{"type":"result"'*)` routes it without parsing. A `"` inside a JSON string is always escaped, so that prefix can
   only be structure.
-- **A provider is replaceable.** `BADBOT_PROVIDER=echo` runs the stand-in;
-  unset, it is [`badbot/providers/openai.sh`](badbot/providers/openai.sh), which talks to a real
-  model with `curl`; [`anthropic`](badbot/providers/anthropic.sh) and
-  [`claude`](badbot/providers/claude.sh) talk to Claude. Nothing in the loop
+- **A provider is replaceable.** `AKERN_PROVIDER=echo` runs the stand-in;
+  unset, it is [`akern-bash/providers/openai.sh`](akern-bash/providers/openai.sh), which talks to a real
+  model with `curl`; [`anthropic`](akern-bash/providers/anthropic.sh) and
+  [`claude`](akern-bash/providers/claude.sh) talk to Claude. Nothing in the loop
   knows which model it talks to.
 
 ### 2. Hands
@@ -296,7 +296,7 @@ design, in bash, where it turns out to be a pipeline.
 
 ### 4. The kernel is a pipeline
 
-Here is the whole kernel, as the last line of [`badbot.sh`](badbot/badbot.sh)
+Here is the whole kernel, as the last line of [`akern-bash.sh`](akern-bash/akern-bash.sh)
 runs it, less its paths and flags:
 
 ```bash
@@ -305,7 +305,7 @@ input.sh | inbox.sh | model.sh | tools.sh | tee -a "$session" | show.sh
 
 Every event goes through the inbox, then the model, then the tools, and ends
 in chapter 0's `tee`: in the session file, and on your screen, through
-[`show.sh`](badbot/show.sh), which runs `jq` with [`show.jq`](badbot/show.jq) to
+[`show.sh`](akern-bash/show.sh), which runs `jq` with [`show.jq`](akern-bash/show.jq) to
 turn the events into what a person reads. Each actor is a filter that passes every event on, unchanged, and reacts
 to the ones it cares about.
 
@@ -325,7 +325,7 @@ other, past every actor, including the one that said it. One head, so one
 order: every actor sees every event in the same sequence, which is what makes
 the system easy to reason about.
 
-The bus is a file. `badbot.sh` opens it before it starts anyone:
+The bus is a file. `akern-bash.sh` opens it before it starts anyone:
 
 ```bash
 exec 3>"$session.d/bus"    # the bus: fd 3, empty, in every actor
@@ -333,7 +333,7 @@ exec 3>"$session.d/bus"    # the bus: fd 3, empty, in every actor
 
 Every process the kernel starts inherits fd 3, the way it inherits stdin,
 stdout and stderr: **fd 3 is the bus**, by convention, like stdin is fd 0.
-And the head of the pipeline, [`input.sh`](badbot/input.sh), follows the
+And the head of the pipeline, [`input.sh`](akern-bash/input.sh), follows the
 file as it grows, and passes each event down, until the last:
 
 ```bash
@@ -355,7 +355,7 @@ an actor, however long the event and however slow the actor. **The file is the
 queue, and it has no limit.** (It is also a record of the bus, kept in the
 session's directory.)
 
-Everyone writes to it with `say`, from [`badbot/lib.sh`](badbot/lib.sh):
+Everyone writes to it with `say`, from [`akern-bash/lib.sh`](akern-bash/lib.sh):
 
 ```bash
 say() {
@@ -375,13 +375,13 @@ and writing and unlinked at once: an anonymous pipe in an fd.
 
 ```bash
 pipe() {
-    local f=${tmp%/}/badbot-fifo.$$
+    local f=${tmp%/}/akern-fifo.$$
     mkfifo "$f" && eval "exec $1<>\"\$f\"" && rm "$f"
 }
 [[ -e /dev/fd/4 ]] || { pipe 4 && printf . >&4; } # the bus's lock, holding the one byte
 ```
 
-`lib.sh` is sourced by every actor, and by `badbot.sh`, which is where the
+`lib.sh` is sourced by every actor, and by `akern-bash.sh`, which is where the
 kernel's lock is made; every actor inherits it. One that runs alone, with no
 fd 3 or 4, gets its own: stdout as its bus, and a lock. So an actor runs
 alone as it runs in the kernel.
@@ -390,7 +390,7 @@ That is the whole of the machinery: a file, a lock, and a pipeline.
 
 ### 5. Actors are filters
 
-An actor is a program in [`badbot/`](badbot). Each has the same shape:
+An actor is a program in [`akern-bash/`](akern-bash). Each has the same shape:
 
 ```bash
 while IFS= read -r line; do
@@ -407,7 +407,7 @@ means an actor runs on its own, with no kernel: outside one, fd 3 is stdout,
 so you see its events among the ones it passes on.
 
 ```
-$ printf '%s\n' '{"type":"send","content":"hi"}' '{"type":"eof"}' | badbot/inbox.sh
+$ printf '%s\n' '{"type":"send","content":"hi"}' '{"type":"eof"}' | akern-bash/inbox.sh
 {"type":"send","content":"hi"}
 {"type":"queued","when":"turn","n":1}
 {"type":"run_start","run":1}
@@ -420,7 +420,7 @@ And because they are filters, they chain by hand. Half a kernel, one turn of
 a conversation:
 
 ```
-$ echo '{"type":"send","content":"hi"}' | badbot/inbox.sh | badbot/model.sh
+$ echo '{"type":"send","content":"hi"}' | akern-bash/inbox.sh | akern-bash/model.sh
 … queued, run_start, the user message, turn_start, text_delta…, the assistant message, turn_end
 ```
 
@@ -428,10 +428,10 @@ There are four:
 
 | Actor | Listens for | Says | Its job |
 |---|---|---|---|
-| [`input`](badbot/input.sh) | the bus; stdin | `hello`; `send`, commands, `eof` | the head: every event comes in here. A typed line is a `send`; a line starting with `{` is a command as is |
-| [`inbox`](badbot/inbox.sh) | `send`, `abort`, assistant `message`, `turn_end`, `job`, `block`, `eof` | `queued`, `error`, `returned`, `run_start`, user `message`, `continue`, `job`, `preempt`, `cancel`, `run_end`, `settled`, `exit` | **when**: what is due goes into the conversation, as one user message, and when the model talks |
-| [`model`](badbot/model.sh) | `run_start`, `message`, `continue`, `preempt`, `turn_end`, `exit` | `turn_start`, the provider's events, assistant `message`, `turn_end` | **talking**: `continue` means a turn |
-| [`tools`](badbot/tools.sh) | assistant `message`, `job`, `cancel`, `block`, `exit` | `tool_start`, `job`, `block` | **doing**: each `tool_use` runs, each gets a `block` with its `tool_result` |
+| [`input`](akern-bash/input.sh) | the bus; stdin | `hello`; `send`, commands, `eof` | the head: every event comes in here. A typed line is a `send`; a line starting with `{` is a command as is |
+| [`inbox`](akern-bash/inbox.sh) | `send`, `abort`, assistant `message`, `turn_end`, `job`, `block`, `eof` | `queued`, `error`, `returned`, `run_start`, user `message`, `continue`, `job`, `preempt`, `cancel`, `run_end`, `settled`, `exit` | **when**: what is due goes into the conversation, as one user message, and when the model talks |
+| [`model`](akern-bash/model.sh) | `run_start`, `message`, `continue`, `preempt`, `turn_end`, `exit` | `turn_start`, the provider's events, assistant `message`, `turn_end` | **talking**: `continue` means a turn |
+| [`tools`](akern-bash/tools.sh) | assistant `message`, `job`, `cancel`, `block`, `exit` | `tool_start`, `job`, `block` | **doing**: each `tool_use` runs, each gets a `block` with its `tool_result` |
 
 No actor calls another, and none knows the others exist. The model does not
 know there are tools: told to `continue`, it asks the provider with the
@@ -460,7 +460,7 @@ assistant `message` and `turn_end`. Meanwhile the model actor is back at
 `read`, listening. A worker's stdout goes to `/dev/null`: it speaks only on
 the bus, and must not hold the next actor's pipe open. (`bare` runs a program
 outside the kernel: fds 3 and 4 closed and no session, so nothing it starts
-can write to the bus, and a badbot it starts, a subagent, is a kernel of its
+can write to the bus, and an akern-bash it starts, a subagent, is a kernel of its
 own.)
 
 Here is one turn, `!ls` typed with the echo provider, as the bus carries it:
@@ -571,7 +571,7 @@ a provider that finished just before it was stopped, gets its `cancel` as it
 arrives. **One actor decides; the others hear decisions in order.**
 
 Killing a call has to kill everything it started, so the tools kill it as a
-tree, with [`killtree`](badbot/bin/killtree). It lists the tree first, parents
+tree, with [`killtree`](akern-bash/bin/killtree). It lists the tree first, parents
 before children, then sends the whole list `SIGTERM`, and two seconds later
 `SIGKILL`: whatever was in it, deaf to `SIGTERM` or orphaned since, goes.
 
@@ -583,7 +583,7 @@ kill -TERM "${pids[@]}" 2>/dev/null
 { sleep 2; kill -KILL "${pids[@]}"; } >/dev/null 2>&1 &
 ```
 
-It is a command in `badbot/bin`, which `lib.sh` puts first on the `PATH`, so
+It is a command in `akern-bash/bin`, which `lib.sh` puts first on the `PATH`, so
 every call has it too, from any shell or program, and the model can stop a job
 itself, a sub-agent included: a `kill` of one pid would stop only that process,
 and leave a pipeline's others, or a sub-agent's actors, running.
@@ -591,18 +591,18 @@ and leave a pipeline's others, or a sub-agent's actors, running.
 The call's `.killed` file closes a race: a `cancel` that arrives before the
 call has started leaves the file, the call sees it, and kills itself.
 
-**Ctrl-C** quits, and nothing in badbot catches it. It goes to every process
+**Ctrl-C** quits, and nothing in akern-bash catches it. It goes to every process
 in the terminal's foreground, which is the whole kernel: the actors, the
 provider, the plumbing, and the calls, which run in the kernel's process
 group too. Each one ends, as any program does. A closed terminal is the same,
 by `SIGHUP`. Only what a command puts in the background itself, with `&`,
-outlives Ctrl-C: bash makes such commands ignore it, in badbot as in any
+outlives Ctrl-C: bash makes such commands ignore it, in akern-bash as in any
 script. A closed terminal ends them too.
 
 What is left is the conversation, with calls that were never answered, which
 no model's API accepts. So when the model actor builds a request, every
 `tool_use` without an answer in the next message gets one: `[interrupted: its
-result is not here]`. Run badbot again on the same session,
+result is not here]`. Run akern again on the same session,
 and it goes on from where it stopped.
 
 ### 8. Jobs
@@ -638,15 +638,15 @@ elif [[ ${jobs[$id]-} ]]; then # its call was answered: its result is news, and 
 
 **Every completion wakes the model.** A server that crashes at 3am is a
 message, not a silence. And the kernel does not exit while a job runs: `echo
-"start the server and run the e2e tests" | ./badbot/badbot.sh` waits for the tests.
+"start the server and run the e2e tests" | ./akern-bash/akern-bash.sh` waits for the tests.
 
-A sub-agent is the same: `echo "its task" | badbot.sh`, as a job. It needs
+A sub-agent is the same: `echo "its task" | akern-bash.sh`, as a job. It needs
 nothing new, only the tools a job already has: its output file to `tail`,
-its session to read, `killtree` to stop it, and badbot's own resume to
+its session to read, `killtree` to stop it, and akern-bash's own resume to
 continue it, or to steer it once it is stopped. How to use them is a skill,
-[`badbot/skills/subagent/SKILL.md`](badbot/skills/subagent/SKILL.md): a file
+[`akern-bash/skills/subagent/SKILL.md`](akern-bash/skills/subagent/SKILL.md): a file
 the system prompt lists, by name and description, for the model to read when
-it needs it. Each directory in `badbot/skills/` with a `SKILL.md` is one.
+it needs it. Each directory in `akern-bash/skills/` with a `SKILL.md` is one.
 
 ### 9. Forgetting
 
@@ -674,7 +674,7 @@ like the last event did, and when it reaches `tee`, the kernel is done.
 ### 11. What bash costs
 
 It runs: about 300 lines of code in the kernel and its actors (the providers
-and the system prompt aside), 5 of them in `badbot.sh` itself. It is
+and the system prompt aside), 5 of them in `akern-bash.sh` itself. It is
 built to be read, not to be fast, and where it is weaker, plainly:
 
 - **Every event goes through every actor**, read a byte at a time: bash `read`
@@ -687,7 +687,7 @@ built to be read, not to be fast, and where it is weaker, plainly:
   every streamed piece of text as well as the message it adds up to.
 - **One tool, text only.** `shell` is the only tool, results are text, and
   there is no way to write to a job's stdin. Edits are a command too,
-  [`replace`](badbot/bin/replace), with the text in quoted heredocs, so that
+  [`replace`](akern-bash/bin/replace), with the text in quoted heredocs, so that
   nothing in it needs escaping. A provider is started fresh each
   turn, with the whole conversation (`claude` keeps its `claude` between
   turns, so that Claude Code's prompt cache holds, and gives it only what is new).

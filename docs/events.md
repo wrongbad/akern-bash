@@ -45,7 +45,7 @@ types are ignored by everyone.
 | `turn_start` | `run`, `turn` | `continue` |
 | `text_delta`, `thinking`, and anything else a provider writes | as the provider writes them | streaming; for display. `thinking`, with no fields: the model starts to think (what it thinks is not shown) |
 | `message` | `source: assistant`; `run`, `turn`, `message` | the provider's `result`; `tool_use` blocks kept only when `stop` is `tool_use`; none when it has no content |
-| `settings` | `provider`, `model`, `effort` | a `set` changed them: what the next turn asks for. Resuming, the last one is what the session starts with, over the environment. `tools` runs every call with them as `BADBOT_PROVIDER`, `BADBOT_MODEL` and `BADBOT_EFFORT`, so a sub-agent asks the same |
+| `settings` | `provider`, `model`, `effort` | a `set` changed them: what the next turn asks for. Resuming, the last one is what the session starts with, over the environment. `tools` runs every call with them as `AKERN_PROVIDER`, `AKERN_MODEL` and `AKERN_EFFORT`, so a sub-agent asks the same |
 | `options` | `key`, `provider`, `current`, `default`, `choices` | a `list`: the providers (the scripts whose second line says `# NAME: a provider`), or what the provider's `--list` printed |
 | `turn_end` | `run`, `turn`; `stop`: `end_turn`, `tool_use`, `max_tokens`, `aborted`, `error`…; `usage` | after the message; `error` when the provider gave no result, or one that does not read |
 
@@ -72,18 +72,18 @@ types are ignored by everyone.
 
 ## Providers
 
-A provider is a program: `BADBOT_PROVIDER=NAME` runs `badbot/providers/NAME.sh`
+A provider is a program: `AKERN_PROVIDER=NAME` runs `akern-bash/providers/NAME.sh`
 once per turn. It reads one line on stdin, the request, which the model actor
 also keeps in `S.d/request.json`:
 
 | Field | |
 |---|---|
-| `model` | the setting: `BADBOT_MODEL`, `/model`, or `""` |
-| `effort` | the setting: `BADBOT_EFFORT`, `/effort`, or `""`, the provider's default |
+| `model` | the setting: `AKERN_MODEL`, `/model`, or `""` |
+| `effort` | the setting: `AKERN_EFFORT`, `/effort`, or `""`, the provider's default |
 | `session` | the session file's path, `S` |
-| `system` | the system prompt: what [`badbot/system-prompt.sh`](../badbot/system-prompt.sh) printed |
+| `system` | the system prompt: what [`akern-bash/system-prompt.sh`](../akern-bash/system-prompt.sh) printed |
 | `messages` | the conversation: `{"role":"user"\|"assistant","content":[…]}`, content blocks `text`, `tool_use` (`id`, `name`, `input`) and `tool_result` (`tool_use_id`, `content`, and `name`, `status`, `ran`) |
-| `tools` | [badbot/tools.json](../badbot/tools.json): `name`, `description`, `input_schema` |
+| `tools` | [akern-bash/tools.json](../akern-bash/tools.json): `name`, `description`, `input_schema` |
 | `params` | `{}` |
 
 Every `tool_use` is answered by a `tool_result` in the next user message:
