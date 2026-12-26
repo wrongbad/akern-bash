@@ -14,6 +14,7 @@
 open= busy= abort= stop= eof= settled=1 # busy: the model is talking
 queue=() news=() calls=() # what was sent; jobs' results; the turn's calls, in order
 declare -A pending=() results=() jobs=()
+used=0 # the context's tokens, after the last turn
 run=$(grep -c '^{"type":"run_start"' "$session" 2>/dev/null)
 
 # cancel ID...: the tools kill these calls.
@@ -37,6 +38,8 @@ deliver() {
             tool_use_id:$id, content:[{type:"text", text:"[a job now: its result comes later, in a message of its own. Its output: \($c).out. To stop it: killtree $(<\($c).pid)]"}]}')
         content+=("${results[$id]}")
     done
+    ((used && ${#content[@]})) && # the last answer ends with how full the context is
+        content[-1]=$(jq -c --arg t "[context: $used tokens]" '.content += [{type:"text", text:$t}]' <<<"${content[-1]}")
     calls=() results=()
     if [[ ! $abort ]] && ((${#queue[@]} + ${#news[@]})); then
         ((${#content[@]})) && source=results+inbox || source=inbox
@@ -89,7 +92,7 @@ while IFS= read -r line; do
                 [[ $abort ]] && cancel "$id" # asked for before the provider was stopped
             done < <(jq -r '.message.content[] | select(.type == "tool_use") | .id' <<<"$line") ;;
         '{"type":"turn_end"'*)
-            busy=
+            busy= used=$(jq '.usage // {} | add // 0' <<<"$line")
             [[ $line =~ \"stop\":\"([a-z_]+)\" ]] && stop=${BASH_REMATCH[1]} ;;
         '{"type":"job"'*)
             [[ $line =~ $CALL ]] && id=${BASH_REMATCH[1]} || continue

@@ -629,14 +629,16 @@ it needs it. Each directory in `badbot/skills/` with a `SKILL.md` is one.
 ### 9. Forgetting
 
 The context is a file, and the model has a shell, so it can already edit its
-context. The system prompt says where the file is; that is the whole feature.
-The session file still has every message.
+context. The system prompt says where the file is, and each turn's results end
+with how full it is, `[context: 48213 tokens]`, if the provider says. When to
+forget, and what, is up to the model. The session file still has every message.
 
-A bad edit, a full context or a dead provider all look the same: a turn that
-fails. So the model actor keeps a copy of the context after each turn that does
-not, goes back to it after one that does, and sends the model the error, like
-any other message. The copy is used up by that, so a second failure in a row
-ends the run.
+A bad edit, a result too big to send or a dead provider all look the same: a
+turn that fails. So the model actor keeps a copy of the context after each turn
+that does not, goes back to it after one that does, and sends the model the
+error, like any other message. The copy is used up by that, so a second failure
+in a row ends the run. A context that fills up slowly is not rescued by this:
+the copy is nearly as full, and a reply cut short is not a failed turn.
 
 ### 10. Ending
 

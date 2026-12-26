@@ -31,7 +31,7 @@ everyone.
 | `cancel` | `call` | an `abort` finds the call pending (or a job, with `"jobs":true`), or the call is asked for in an aborted run: the tools kill it |
 | `returned` | `content`: the blocks of the sends still queued | an `abort` finds sends still queued; jobs' results stay, and go in after |
 | `run_start` | `run` | something is delivered while no run is open |
-| `message` | `source`: `inbox`, `results` or `results+inbox`; `run`; `message`: a user message | what is due, delivered: an answer for each call first, in call order (for a job, a note saying so and where its output goes), then queued items (a job's late result is one, as text) |
+| `message` | `source`: `inbox`, `results` or `results+inbox`; `run`; `message`: a user message | what is due, delivered: an answer for each call first, in call order (for a job, a note saying so and where its output goes), the last ending with `[context: N tokens]`, the sum of the last `turn_end`'s `usage`, if it has one; then queued items (a job's late result is one, as text) |
 | `job` | `call` | something is due while the turn's calls still run: each goes on as a job at once (also put by `tools`, below) |
 | `continue` | | the model's turn: a user message went in, outside an aborted run |
 | `run_end` | `run`; `reason`: `done`, `aborted` or `error` | the model stopped without calls and nothing is due |

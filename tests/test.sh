@@ -140,7 +140,7 @@ call() { printf '!@shell %s' "$(jq -nc "$@")"; }
 
 # ---------------------------------------------------------------- tests
 TESTS_ALL=(chat tools status job barge abort abort_tree abort_jobs bad_send resume
-    sigint sighup sigterm big media actors nobus ids subagent killtree skills settings settings_env usage context replace killtree_sh exit_error terminal
+    sigint sighup sigterm big media actors nobus ids subagent killtree skills settings settings_env usage context context_size replace killtree_sh exit_error terminal
     openai_text openai_tools openai_noindex openai_stopcalls openai_401 openai_strerror
     openai_nospace openai_reasoning openai_crlf openai_sigterm openai_request openai_kernel openai_list
     openai_inflight openai_overloaded openai_down openai_sigterm_retry
@@ -428,6 +428,21 @@ t_context() { # an edit is what is sent next, resumed too; a failed turn goes ba
     jq -e '[.messages[].content[] | select(.type == "text").text] | .[0] == "pruned" and .[-1] == "hi" and (index("lost") | not)
         and any(.[]; startswith("[your next turn failed: anthropic: ANTHROPIC_API_KEY is not set"))' s.d/request.json >/dev/null ||
         fail "not the edited, rolled back context: $(jq -c .messages s.d/request.json)"
+}
+
+t_context_size() { # a turn's results end with it, once; nothing when the provider gives no usage
+    local usage want
+    for usage in ',"usage":{"input":10,"output":5,"cache_read":100,"cache_write":20}' ''; do
+        printf '%s\n' '{"type":"send","content":"hi"}' \
+            '{"type":"message","source":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1"},{"type":"tool_use","id":"t2"}]}}' \
+            '{"type":"turn_end","run":1,"turn":1,"stop":"tool_use"'"$usage"'}' \
+            '{"type":"block","call":"t1","block":{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"one"}]}}' \
+            '{"type":"block","call":"t2","block":{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"two"}]}}' |
+            "$BADBOT/inbox.sh" >out.jsonl
+        [[ $usage ]] && want='[["one"],["two","[context: 135 tokens]"]]' || want='[["one"],["two"]]'
+        check out.jsonl 'of("message") | map(select(.source == "results"))[0].message.content | map(.content | map(.text)) == '"$want" \
+            "not $want: $(get out.jsonl 'of("message") | tojson')"
+    done
 }
 
 t_replace() { # verbatim, whole lines, once or --all, in place; and on every call's PATH
