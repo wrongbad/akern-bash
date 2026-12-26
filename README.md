@@ -579,8 +579,8 @@ script. A closed terminal ends them too.
 
 What is left is the conversation, with calls that were never answered, which
 no model's API accepts. So when the model actor builds a request, every
-`tool_use` without an answer in the next message gets one: `[interrupted: the
-session ended before this call did]`. Run badbot again on the same session,
+`tool_use` without an answer in the next message gets one: `[interrupted: its
+result is not here]`. Run badbot again on the same session,
 and it goes on from where it stopped.
 
 ### 8. Jobs
@@ -626,7 +626,19 @@ continue it, or to steer it once it is stopped. How to use them is a skill,
 the system prompt lists, by name and description, for the model to read when
 it needs it. Each directory in `badbot/skills/` with a `SKILL.md` is one.
 
-### 9. Ending
+### 9. Forgetting
+
+The context is a file, and the model has a shell, so it can already edit its
+context. The system prompt says where the file is; that is the whole feature.
+The session file still has every message.
+
+A bad edit, a full context or a dead provider all look the same: a turn that
+fails. So the model actor keeps a copy of the context after each turn that does
+not, goes back to it after one that does, and sends the model the error, like
+any other message. The copy is used up by that, so a second failure in a row
+ends the run.
+
+### 10. Ending
 
 Shutdown is an event too. When stdin ends, `input` says `eof`. The inbox, each
 time it has nothing left (no run, nothing queued, no job), says `settled`,
@@ -635,7 +647,7 @@ tools kill what still runs, the model stops its provider) and ends. The
 head, `input`, ends after it, so the end of input runs down the pipeline
 like the last event did, and when it reaches `tee`, the kernel is done.
 
-### 10. What bash costs
+### 11. What bash costs
 
 It runs: about 300 lines of code in the kernel and its actors (the providers
 and the system prompt aside), 5 of them in `badbot.sh` itself. It is

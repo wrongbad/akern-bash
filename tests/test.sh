@@ -140,7 +140,7 @@ call() { printf '!@shell %s' "$(jq -nc "$@")"; }
 
 # ---------------------------------------------------------------- tests
 TESTS_ALL=(chat tools status job barge abort abort_tree abort_jobs bad_send resume
-    sigint sighup sigterm big media actors nobus ids subagent killtree skills settings settings_env usage replace killtree_sh exit_error terminal
+    sigint sighup sigterm big media actors nobus ids subagent killtree skills settings settings_env usage context replace killtree_sh exit_error terminal
     openai_text openai_tools openai_noindex openai_stopcalls openai_401 openai_strerror
     openai_nospace openai_reasoning openai_crlf openai_sigterm openai_request openai_kernel openai_list
     openai_inflight openai_overloaded openai_down openai_sigterm_retry
@@ -408,6 +408,26 @@ t_killtree_sh() { # killtree is a command: a shell with no bash functions can ru
     finish
     check s 'of("block")[0].block.content | text | contains("status 143")' \
         "the sleep was not killed: $(get s 'of("block")[0].block.content | text')"
+}
+
+t_context() { # an edit is what is sent next, resumed too; a failed turn goes back, once, and the model hears
+    kernel s
+    type_ secret
+    wait_for s '.type == "run_end"'
+    type_ "!sed -i.bak 1s/secret/pruned/ $T/s.d/context.jsonl"
+    wait_for s '.type == "run_end" and .run == 2'
+    type_ '/provider anthropic' lost # with no key: it fails, and fails again
+    wait_for s '.type == "run_end" and .reason == "error"'
+    type_ '/provider echo' back
+    finish
+    check s 'of("turn_end") | map(select(.stop == "error")) | length == 2' "not two failed turns"
+    grep -q '"lost"' s.d/context.jsonl.failed || fail "what failed was not kept"
+    kernel s
+    type_ hi
+    finish
+    jq -e '[.messages[].content[] | select(.type == "text").text] | .[0] == "pruned" and .[-1] == "hi" and (index("lost") | not)
+        and any(.[]; startswith("[your next turn failed: anthropic: ANTHROPIC_API_KEY is not set"))' s.d/request.json >/dev/null ||
+        fail "not the edited, rolled back context: $(jq -c .messages s.d/request.json)"
 }
 
 t_replace() { # verbatim, whole lines, once or --all, in place; and on every call's PATH

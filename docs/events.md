@@ -13,7 +13,7 @@ everyone.
 | Event | Put by | Fields | Effect |
 |---|---|---|---|
 | `hello` | `input`, first | `session`, `provider`, `model`, `typing` (stdin is a terminal: a person types, and gets a prompt) | shown: the session's path, to resume it |
-| `send` | `input` (a typed line), or a command | `content`: a string, or content blocks (objects with a `type`); `when`: `turn` (default) or `now` | queued in the inbox; with no content, an `error` instead |
+| `send` | `input` (a typed line), `model` (a turn failed, and the context went back), or a command | `content`: a string, or content blocks (objects with a `type`); `when`: `turn` (default) or `now` | queued in the inbox; with no content, an `error` instead |
 | `set` | `input` (a typed `/provider NAME [MODEL]`, `/model NAME`, `/effort LEVEL`; `default` is `""`), or a command | settings: `provider`, `model`, `effort`, each a string; `""` is the provider's default | `model` changes them, and says `settings`; a provider that differs starts with its defaults for the rest |
 | `usage` | `input` (a typed `/usage`) | the last `turn_end`'s `usage`, as is: `input`, `output`, `cache_read`, `cache_write`; none before the first turn | shown: `context`, the sum of `input`, `cache_read` and `cache_write`: how full the context was when that turn started |
 | `list` | `input` (a typed `/provider`, `/model`, `/effort`), or a command | `key`: a setting | `model` says its choices: `options` |
@@ -62,7 +62,8 @@ everyone.
 |---|---|
 | `S` | the session: every event, deltas included |
 | `S.d/bus` | the bus: every event said, as said, this run; what `input` follows |
-| `S.d/context.jsonl` | the model actor's context: every message, oldest first |
+| `S.d/context.jsonl` | the model actor's context: every message, oldest first, as the model has edited it; made from `S` if it is not there |
+| `S.d/context.jsonl.ok`, `.failed` | the context after the last turn that did not fail; and the one that did, put aside |
 | `S.d/request.json` | the last request sent to a provider |
 | `S.d/calls/ID.out` | a call's stdout and stderr, all of it (in ID, anything but letters, digits, `_` and `-` becomes `_`) |
 | `S.d/calls/ID.pid`, `.status`, `.killed`, `.job` | its process, how it ended, whether it was killed, and whether it went on as a job |
@@ -86,7 +87,7 @@ also keeps in `S.d/request.json`:
 
 Every `tool_use` is answered by a `tool_result` in the next user message:
 for a call that went on as a job, a note, and its result comes later as text;
-for one the session ended before, `[interrupted: …]`.
+for one whose result is not in the context, `[interrupted: …]`.
 
 It writes events on stdout, one per line: anything to show (`text_delta` with `text`,
 `thinking` when the model starts to think, `error` with `where` and `message`, …), which goes onto the bus as it is, and

@@ -10,7 +10,8 @@
 run=0 turn=0 pid= # pid: the provider of the turn in flight
 ctx=$session.d/context.jsonl
 system=$("$here/system-prompt.sh")
-jq -Rc 'fromjson? | select(.type == "message") | .message' "$session" >"$ctx" 2>/dev/null # resuming: the file is the state
+[[ -s $ctx ]] || # resuming: as the model left it, or else every message in the session
+    jq -Rc 'fromjson? | select(.type == "message") | .message' "$session" >"$ctx" 2>/dev/null
 
 # The settings: the provider, and what the request asks of it. They start as
 # the environment says, or as the session last left them; a set changes them,
@@ -85,7 +86,7 @@ list() {
 # while calls ran never answered them: they are answered here, as interrupted.
 answered='
     def interrupted($ids): [$ids[] | {type:"tool_result", tool_use_id:.,
-        content:[{type:"text", text:"[interrupted: the session ended before this call did]"}]}];
+        content:[{type:"text", text:"[interrupted: its result is not here]"}]}];
     def answered: reduce .[] as $m ({out:[], open:[]};
         .open as $open
         | ($m.content | if type == "string" then [{type:"text", text:.}] else . end) as $c
@@ -127,10 +128,11 @@ stop_provider() {
 # Worker: the provider's lines onto the bus, then its result as the turn's
 # assistant message and turn_end. Only a tool_use stop keeps its calls.
 relay() {
-    local line result=
+    local line result= error=
     while IFS= read -r line; do
         case $line in
             '{"type":"result"'*) result=$line ;;
+            '{"type":"error"'*) error=$(jq -r .message <<<"$line"); say "$line" ;;
             '{'*) say "$line" ;;
         esac
     done
@@ -147,6 +149,10 @@ relay() {
         put '{type:"error",where:"provider",message:"the provider'"'"'s result is not a result"}'
         out="{\"type\":\"turn_end\",\"run\":$run,\"turn\":$turn,\"stop\":\"error\"}"
     }
+    # A failed turn goes back to the last that did not, and the model hears why.
+    # Once: the copy is used up, so a second failure in a row ends the run.
+    [[ $out == *'"stop":"error"'* && -e $ctx.ok ]] && mv "$ctx" "$ctx.failed" && mv "$ctx.ok" "$ctx" &&
+        put '{type:"send",content:$c}' --arg c "[your next turn failed: ${error:-no reason given}. The context is back to before it; what failed is in $ctx.failed]"
     say "$out"
 }
 
@@ -160,7 +166,7 @@ while IFS= read -r line; do
         '{"type":"preempt"'*) stop_provider ;;
         '{"type":"set"'*) set_ "$line" ;;
         '{"type":"list"'*) list "$(jq -r '.key // "" | tostring' <<<"$line")" >/dev/null & ;;
-        '{"type":"turn_end"'*) pid= ;;
+        '{"type":"turn_end"'*) pid=; [[ $line == *'"stop":"error"'* ]] || cp "$ctx" "$ctx.ok" ;;
         '{"type":"exit"'*) stop_provider; exit ;;
     esac
 done

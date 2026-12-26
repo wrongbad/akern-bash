@@ -29,6 +29,9 @@ output goes to; look at it with `tail -n 50`. It also says how to stop it:
 nothing else to do, end your turn: the job's result arrives as a message and
 starts a new one. Do not poll or sleep.
 EOF
+echo "
+Your context is $BADBOT_SESSION.d/context.jsonl, one JSON message per line, sent
+afresh each turn. Edit it like any file, to drop or shorten what you no longer need."
 # Skills: each skills/NAME/SKILL.md, by the name and description in its front
 # matter, for the model to read when it needs it.
 field() { # field KEY FILE: a key's value in a file's front matter
