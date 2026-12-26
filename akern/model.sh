@@ -13,7 +13,7 @@
 
 run=0 turn=0 pid= # pid: the provider of the turn in flight
 ctx=$session.d/context.jsonl
-system=$("$here/system-prompt.sh")
+system=$("$here/system-prompt.sh") # made once, at the start
 rm -f "$ctx.ok" # the last context a provider took; since: every message after it
 
 # Resuming: the file as the model left it, and what came after the last turn
@@ -131,6 +131,7 @@ back() {
 while IFS= read -r line; do
     printf '%s\n' "$line" # pass it on
     case $line in
+        '{"type":"hello"'*) put '{type:"system",content:$c}' --arg c "$system" ;; # in the session, too
         '{"type":"run_start"'*)
             [[ $line =~ \"run\":([0-9]+) ]] && run=${BASH_REMATCH[1]} turn=0 ;;
         '{"type":"message"'*) message=$(jq -c .message <<<"$line") && new+=("$message") since+=("$message") ;;

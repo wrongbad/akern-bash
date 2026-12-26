@@ -418,7 +418,7 @@ There are four:
 |---|---|---|---|
 | [`input`](akern/input.sh) | the bus; stdin | `hello`; `send`, commands, `eof` | the head: every event comes in here. A typed line is a `send`; a line starting with `{` is a command as is |
 | [`inbox`](akern/inbox.sh) | `send`, `abort`, assistant `message`, `turn_end`, `reverted`, `tool_start`, `job`, `block`, `eof` | `queued`, `error`, `returned`, `run_start`, user `message`, `continue`, `job`, `preempt`, `cancel`, `run_end`, `settled`, `exit` | **when**: what is due goes into the conversation, as one user message, and when the model talks |
-| [`model`](akern/model.sh) | `run_start`, `message`, `continue`, `preempt`, `turn_end`, `exit` | `turn_start`, the provider's events, assistant `message`, `reverted`, `turn_end` | **talking**: `continue` means a turn |
+| [`model`](akern/model.sh) | `hello`, `run_start`, `message`, `continue`, `preempt`, `turn_end`, `exit` | `system`, `turn_start`, the provider's events, assistant `message`, `reverted`, `turn_end` | **talking**: `continue` means a turn |
 | [`tools`](akern/tools.sh) | assistant `message`, `tool_start`, `job`, `cancel`, `block`, `exit` | `tool_start`, `job`, `block` | **doing**: each `tool_use` runs, each gets a `block` with its `tool_result` |
 
 No actor calls another, and none knows the others exist. The model does not
@@ -623,10 +623,8 @@ message, not a silence. And the kernel does not exit while a job runs: `echo
 A sub-agent is the same: `echo "its task" | akern.sh`, as a job. It needs
 nothing new, only the tools a job already has: its output file to `tail`,
 its session to read, `kill` to stop it, and akern's own resume to
-continue it, or to steer it once it is stopped. How to use them is a skill,
-[`akern/skills/subagent/SKILL.md`](akern/skills/subagent/SKILL.md): a file
-the system prompt lists, by name and description, for the model to read when
-it needs it. Each directory in `akern/skills/` with a `SKILL.md` is one.
+continue it, or to steer it once it is stopped. Two lines of the system prompt
+say so.
 
 ### 9. Forgetting
 

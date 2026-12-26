@@ -39,6 +39,7 @@ types are ignored by everyone.
 
 | Event | Fields | When |
 |---|---|---|
+| `system` | `content`: the system prompt | once, after `hello`: what every request of this start of the kernel has |
 | `turn_start` | `run`, `turn` | `continue` |
 | `text_delta`, `thinking`, and anything else a provider writes | as the provider writes them | streaming; for display. `thinking`, with no fields: the model starts to think (what it thinks is not shown) |
 | `message` | `source: assistant`; `run`, `turn`, `message` | the provider's `result`; `tool_use` blocks kept only when `stop` is `tool_use`; none when it has no content |
