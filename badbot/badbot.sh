@@ -8,7 +8,8 @@
 # object whose first key is "type"; they travel one per line, so a glob on the
 # start of a line routes them. Events: docs/events.md.
 #
-#   badbot.sh [SESSION]   resumes SESSION if it exists; starts a new one if none
+#   badbot.sh [SESSION [VIEW]]   resumes SESSION if it exists; starts a new one if none
+#   VIEW.jq is how stdout reads, show.jq if none; acp.sh asks for acp.jq
 # Exits 1 if its last run ended in an error (the provider failed), so a parent
 # can tell a sub-agent that gave up from one that is done.
 # The environment says the rest:
@@ -25,7 +26,7 @@ mkdir -p "$BADBOT_SESSION.d" && exec 3>"$BADBOT_SESSION.d/bus" # the bus: fd 3, 
 start=0 # where this kernel's events begin
 [[ -f $session ]] && start=$(($(wc -c <"$session")))
 
-"$here/input.sh" | "$here/inbox.sh" | "$here/model.sh" | "$here/tools.sh" | tee -a "$session" | "$here/show.sh"
+"$here/input.sh" | "$here/inbox.sh" | "$here/model.sh" | "$here/tools.sh" | tee -a "$session" | "$here/show.sh" "${2:-show}"
 status=$?
 
 # How this kernel's last run ended, not one before it, resumed.

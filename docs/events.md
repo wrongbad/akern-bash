@@ -5,8 +5,8 @@ key is `type`. They travel and are kept one per line, so actors route them by
 the start of the line. Every event is written to the bus file, follows it to
 `input`, at the head of the pipeline, passes through every actor and then
 `tee`, which appends it to the session file and passes it on to `show.jq`,
-which renders it as the kernel's stdout. Unknown types are ignored by
-everyone.
+which renders it as the kernel's stdout (or to `acp.jq`, for `acp.sh`). Unknown
+types are ignored by everyone.
 
 ## From outside
 
@@ -18,6 +18,7 @@ everyone.
 | `usage` | `input` (a typed `/usage`) | the last `turn_end`'s `usage`, as is: `input`, `output`, `cache_read`, `cache_write`; none before the first turn | shown: `context`, the sum of `input`, `cache_read` and `cache_write`: how full the context was when that turn started |
 | `list` | `input` (a typed `/provider`, `/model`, `/effort`), or a command | `key`: a setting | `model` says its choices: `options` |
 | `abort` | a command | `jobs`: `true` also kills jobs, whose results are then dropped | the inbox ends the run: provider stopped (`preempt`), calls killed (`cancel`), what was sent and is still queued handed back |
+| `rpc` | a command, from `acp.sh` | `id`, `method`: of a client's JSON-RPC message; the `send` or `abort` it stands for, if any, is the next event it puts | `acp.jq` answers it |
 | `eof` | `input`, at the end of stdin | | the kernel exits once nothing is left |
 | `exit` | `inbox` when done, or a command | | every actor stops; `input` stops following the bus |
 | `error` | `input` for a bad command; `inbox` for a `send` with nothing to send; `model` for a `set` or `list` it cannot do, and providers | `where`, `message` | shown only |

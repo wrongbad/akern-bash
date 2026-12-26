@@ -94,13 +94,13 @@ pids_gone() { local p; for p in $(<"$1"); do gone "$p" || return 1; done; }
 # lines N FILE: FILE has N lines
 lines() { [[ -f $2 && $(wc -l <"$2") -eq $1 ]]; }
 
-# kernel NAME: starts badbot.sh $T/NAME in a process group of its own (PG),
-# stdin a fifo this test holds open on fd IN.
+# kernel NAME [PROGRAM]: starts badbot.sh (or PROGRAM) $T/NAME in a process group
+# of its own (PG), stdin a fifo this test holds open on fd IN.
 kernel() {
     local s=$T/$1
     rm -f "$s.in" && mkfifo "$s.in" || fail "mkfifo"
     set -m
-    "$BADBOT/badbot.sh" "$s" <"$s.in" >"$s.stdout" 2>"$s.stderr" &
+    "$BADBOT/${2:-badbot.sh}" "$s" <"$s.in" >"$s.stdout" 2>"$s.stderr" &
     PG=$!
     set +m
     echo "$PG" >>"$T/pgids"
@@ -141,6 +141,7 @@ call() { printf '!@shell %s' "$(jq -nc "$@")"; }
 # ---------------------------------------------------------------- tests
 TESTS_ALL=(chat tools status job barge abort abort_tree abort_jobs bad_send resume
     sigint sighup sigterm big media actors nobus ids subagent killtree skills settings settings_env usage context context_size replace killtree_sh exit_error terminal
+    acp acp_job acp_cancel acp_error
     openai_text openai_tools openai_noindex openai_stopcalls openai_401 openai_strerror
     openai_nospace openai_reasoning openai_crlf openai_sigterm openai_request openai_kernel openai_list
     openai_inflight openai_overloaded openai_down openai_sigterm_retry
@@ -399,6 +400,70 @@ t_exit_error() { # exit 1 when this kernel's last run ended in an error; not for
     ((rc == 0)) || fail "resumed with no run, it exited $rc: the error was an earlier kernel's"
     echo again | "$BADBOT/badbot.sh" s >out 2>&1; rc=$?
     ((rc == 0)) || fail "resumed, a run that is done exited $rc: $(<out)"
+}
+
+# acp.sh, as a client sees it: JSON-RPC in, and out in s.stdout.
+rpc() { # ID METHOD [TEXT]: a request
+    jq -nc --argjson id "$1" --arg m "$2" --arg t "${3-}" '{jsonrpc:"2.0", id:$id, method:$m,
+        params:(if $m == "session/prompt" then {sessionId:"s", prompt:[{type:"text", text:$t}]} else {} end)}'
+}
+ACP='def said: [$e[] | .params.update? | select(.sessionUpdate == "agent_message_chunk") | .content.text] | join("");'
+t_acp() { # the handshake, a prompt, a call; run by a symlink, as badbot is
+    ln -s "$BADBOT/acp.sh" acp
+    BADBOT=$T kernel s acp
+    type_ "$(rpc 1 initialize)" "not JSON" "$(rpc 2 session/new)" "$(rpc 3 session/new)" "$(rpc 4 session/load)" \
+        '{"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"prompt":[{"type":"text","text":"hi"},{"type":"resource_link","name":"f","uri":"file:///f"}]}}'
+    wait_for s.stdout '.id == 5'
+    type_ "$(rpc 6 session/prompt '!echo a; exit 3')"
+    wait_for s.stdout '.id == 6'
+    finish
+    jq -e . s.stdout >/dev/null || fail "not only JSON on stdout"
+    check s.stdout 'all($e[]; .jsonrpc == "2.0") and $e[0].result.protocolVersion == 1 and ($e[1].result.sessionId | length > 0)
+        and ($e[2:4] | map(.error.code)) == [-32601, -32601]' "not the handshake, then two errors"
+    check s.stdout "$ACP"'said | startswith("echo: file:///f ")' "the link was not sent as its uri"
+    check s.stdout '[$e[] | select(.id == 5 or .id == 6) | .result.stopReason] == ["end_turn", "end_turn"]' "not two answers"
+    check s.stdout '[$e[] | .params.update? | select(.status) | [.toolCallId, .status, .title // .content[0].content.text]] | group_by(.[0]) | map(map(.[1:]))
+        | sort == [[["in_progress","echo a"],["completed","[exit 0]\na\n"]], [["in_progress","exit 3"],["failed","[exit 3]\n"]]]' "not two calls, and how they ended"
+}
+t_acp_job() { # a prompt is answered once its jobs have ended, and the model has said so
+    kernel s acp.sh
+    type_ "$(rpc 1 session/prompt "$(call '{command:"sleep 5; echo job-out", wait:0}')")"
+    wait_for s.stdout '.id == 1'
+    finish
+    check s.stdout "$ACP"'($e[-1] | .id == 1 and .result.stopReason == "end_turn") and (said | contains("has ended] [exit 0] job-out"))' \
+        "answered before the job's result"
+}
+t_acp_cancel() { # a cancel kills the call; with only a job running, it ends the wait, and the job goes on
+    local cancel='{"jsonrpc":"2.0","method":"session/cancel","params":{}}'
+    kernel s acp.sh
+    type_ "$(rpc 1 session/prompt '!sleep 40')"
+    wait_for s.stdout '.params.update?.status? == "in_progress"'
+    type_ "$cancel"
+    wait_for s.stdout '.id == 1 and .result.stopReason == "cancelled"' 10
+    type_ "$(rpc 2 session/prompt "$(call --arg f "$T/go" '{command:"until [ -e \($f) ]; do sleep 0.1; done", wait:0}')")"
+    until_ 15 grep -q '"run_end","run":2' "$T"/tmp/badbot-session-?????? || fail "the second run did not end"
+    type_ "$cancel"
+    wait_for s.stdout '.id == 2 and .result.stopReason == "cancelled"' 10
+    [[ $(count s.stdout '.params.update?.status? == "completed"') == 0 ]] || fail "the job did not go on"
+    touch go
+    type_ "$(rpc 3 session/prompt hello)"
+    wait_for s.stdout '.id == 3 and .result.stopReason == "end_turn"'
+    finish
+    check s.stdout "$ACP"'said | contains("echo: hello") and contains("has ended] [exit 0]")' "not the next answer, and the job's"
+}
+t_acp_error() { # the provider's error answers the prompt; one the model got over does not
+    BADBOT_PROVIDER=nope kernel s acp.sh
+    type_ "$(rpc 1 session/prompt hi)"
+    wait_for s.stdout '.id == 1'
+    type_ '{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"prompt":[]}}'
+    wait_for s.stdout '.id == 2'
+    exec {IN}>&-
+    until_ 10 empty "$PG" || fail "left running: $(procs "$PG")"
+    check s.stdout '[$e[].error.message] == ["no provider: badbot/providers/nope.sh", "nothing to send"]' "not the two errors: $(<s.stdout)"
+    printf '%s\n' '{"type":"rpc","id":1,"method":"session/prompt"}' '{"type":"run_start","run":1}' '{"type":"error","where":"provider","message":"old"}' \
+        '{"type":"run_end","run":1,"reason":"done"}' '{"type":"settled"}' '{"type":"rpc","id":2,"method":"session/prompt"}' \
+        '{"type":"run_start","run":2}' '{"type":"run_end","run":2,"reason":"error"}' | "$BADBOT/show.sh" acp >out.jsonl
+    check out.jsonl '$e[0].result.stopReason == "end_turn" and $e[1].error.message == "the provider failed"' "an old error, answered: $(<out.jsonl)"
 }
 
 t_killtree_sh() { # killtree is a command: a shell with no bash functions can run it
