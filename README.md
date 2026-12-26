@@ -134,6 +134,28 @@ own lines to the system prompt, and thinking arrives without its text.
 The system prompt is what [`badbot/system-prompt.sh`](badbot/system-prompt.sh)
 prints.
 
+Another program can sit where you do. [`badbot/acp.sh`](badbot/acp.sh) is
+badbot as an [ACP](https://agentclientprotocol.com) agent, version 1: the same
+kernel, with JSON-RPC typed in, and [`acp.jq`](badbot/acp.jq) in place of
+`show.jq`. In [Omnigent](https://github.com/omnigent-ai/omnigent), it goes in
+`~/.omnigent/config.yaml`, with the variables it may see:
+
+```yaml
+acp:
+  agents:
+    - name: badbot
+      command: /path/to/badbot/badbot/acp.sh
+      omnigent_mcp: false
+      inject_system_prompt: false
+      env_passthrough: [BADBOT_PROVIDER, BADBOT_MODEL, BADBOT_EFFORT, ANTHROPIC_API_KEY]
+```
+
+Such a client hears nothing between turns, so a turn lasts until its jobs have
+ended, not only the model's answer: start a server, and it is yours to stop.
+Stopping ends the wait, and the job goes on. Omnigent gives up on a turn after
+300 seconds with nothing new. And badbot asks no one before it runs a command,
+so a client's approvals do not apply: only its sandbox does.
+
 The tests take about ten seconds, with no key and no network (python3 for the
 providers' mock server and stand-in `claude`; `-v` for details, names to run some):
 
